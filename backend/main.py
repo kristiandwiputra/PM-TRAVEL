@@ -7,14 +7,26 @@ from devices_api import router as devices_router
 from vehicles_api import router as vehicles_router
 from auth import router as auth_router
 from fastapi import FastAPI, HTTPException, Request
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from sqlalchemy import text
 from sqlalchemy.exc import OperationalError, SQLAlchemyError, TimeoutError as PoolTimeoutError
 
 from database import engine, settings
 from api_schemas import DatabaseHealthResponse, ErrorResponse, HealthResponse
+from backend_ui import register_backend_ui
 
 logger = logging.getLogger('pmtravel.api')
+
+OPENAPI_TAGS = [
+    {'name': 'Health', 'description': 'Kesehatan proses API dan koneksi PostgreSQL/PostGIS.'},
+    {'name': 'Authentication', 'description': 'Login JWT 30 menit dan profil admin/operator.'},
+    {'name': 'Vehicles', 'description': 'Armada, penugasan, dan posisi valid terakhir.'},
+    {'name': 'Devices', 'description': 'Metadata perangkat; kredensial MQTT tidak dikembalikan.'},
+    {'name': 'Route Targets', 'description': 'Konfigurasi dua target untuk trip berikutnya.'},
+    {'name': 'Trips', 'description': 'Siklus perjalanan, snapshot target, jarak, dan riwayat GPS internal.'},
+    {'name': 'Passenger', 'description': 'Ringkasan aktif melalui kode publik, tanpa ID internal.'},
+]
 
 
 app = FastAPI(
@@ -29,20 +41,33 @@ app = FastAPI(
         'ETA tetap `unavailable` sampai integrasi PM_15 tersedia.'
     ),
     version="0.2.0",
-    openapi_tags=[
-        {'name': 'Health', 'description': 'Kesehatan proses API dan koneksi PostgreSQL/PostGIS.'},
-        {'name': 'Authentication', 'description': 'Login JWT 30 menit dan profil admin/operator.'},
-        {'name': 'Vehicles', 'description': 'Armada, penugasan, dan posisi valid terakhir.'},
-        {'name': 'Devices', 'description': 'Metadata perangkat; kredensial MQTT tidak dikembalikan.'},
-        {'name': 'Route Targets', 'description': 'Konfigurasi dua target untuk trip berikutnya.'},
-        {'name': 'Trips', 'description': 'Siklus perjalanan, snapshot target, jarak, dan riwayat GPS internal.'},
-        {'name': 'Passenger', 'description': 'Ringkasan aktif melalui kode publik, tanpa ID internal.'},
-    ],
+    docs_url=None,
+    redoc_url=None,
+    openapi_tags=OPENAPI_TAGS,
     swagger_ui_parameters={
         'docExpansion': 'none', 'displayRequestDuration': True, 'filter': True,
         'persistAuthorization': False,
     },
 )
+
+register_backend_ui(app, tags=OPENAPI_TAGS)
+
+# ── CORS ─────────────────────────────────────────────────────────────────────
+# Izinkan frontend Vite (dev) dan origin produksi mengakses API ini.
+# Tambahkan origin produksi di sini bila sudah deploy.
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=[
+        "http://localhost:5173",    # Vite dev server (default)
+        "http://127.0.0.1:5173",   # Vite dev server (IP lokal)
+        "http://localhost:4173",    # Vite preview build
+        "http://127.0.0.1:4173",
+    ],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+# ─────────────────────────────────────────────────────────────────────────────
 
 
 @app.exception_handler(OperationalError)

@@ -1,0 +1,901 @@
+"""Antarmuka web backend PM-TRAVEL — Admin Portal dengan dark/light theme, motion, warna selaras frontend."""
+
+from html import escape
+from urllib.parse import quote
+
+from fastapi import FastAPI
+from fastapi.openapi.docs import get_redoc_html, get_swagger_ui_html
+from fastapi.responses import HTMLResponse, Response
+
+CSS_VERSION = "7"
+
+# ─── Favicon — ikon navigasi selaras dengan frontend PM-TRAVEL ───────────────
+BRAND_SVG = (
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" fill="none">'
+    '<rect width="48" height="48" rx="11" fill="#183e32"/>'
+    # Panah navigasi rotate 45° → mengarah kanan-atas (northeast), sama seperti frontend
+    '<g transform="rotate(45 24 24)">'
+    '<polygon points="24,8 40,40 24,32 8,40" fill="#d8ee9b"/>'
+    '<line x1="24" y1="8" x2="24" y2="32" stroke="#183e32" stroke-width="2.5" stroke-linecap="round"/>'
+    '</g>'
+    '</svg>'
+)
+
+# ─── Tag info ─────────────────────────────────────────────────────────────────
+TAG_META: dict[str, tuple[str, str]] = {
+    "Health":         ("/health",             "Probe liveness dan verifikasi koneksi PostgreSQL/PostGIS."),
+    "Authentication": ("/api/auth/*",         "Login JWT Bearer 30 menit dan profil akun admin/operator."),
+    "Vehicles":       ("/api/vehicles/*",     "Pengelolaan armada, penugasan operator, dan posisi GPS terakhir."),
+    "Devices":        ("/api/devices/*",      "Registrasi perangkat ESP32 dan pemetaan ke kendaraan."),
+    "Route Targets":  ("/api/route-targets/*","Konfigurasi titik target koridor Hajimena & Kotabumi."),
+    "Trips":          ("/api/trips/*",        "Siklus trip, snapshot target, jarak GPS, dan histori lokasi."),
+    "Passenger":      ("/api/public/*",       "Ringkasan perjalanan aktif untuk penumpang via kode publik."),
+}
+
+# ─── Main stylesheet ──────────────────────────────────────────────────────────
+BACKEND_UI_CSS = r"""
+@import url('https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap');
+
+/* ══════════════════════════════════════════════
+   DESIGN TOKENS — warna selaras frontend PM-TRAVEL
+   dark  : latar gelap berbasis forest-green
+   light : latar terang #f5f7f5 seperti frontend
+   ══════════════════════════════════════════════ */
+:root {
+  /* shared */
+  --forest:     #183e32;
+  --forest-md:  #2e6b55;
+  --forest-lt:  #3d8c6e;
+  --lime:       #d8ee9b;
+  --lime-dk:    #bcd87a;
+  --lime-dim:   rgba(216,238,155,.15);
+
+  /* dark defaults */
+  --bg:         #0d1a14;
+  --bg-alt:     #111f18;
+  --surface:    #162a20;
+  --surface2:   #1e3829;
+  --surface3:   #264535;
+  --border:     #2a4537;
+  --border2:    #366050;
+  --ink:        #e8f5e9;
+  --ink2:       #a7c5b0;
+  --ink3:       #6b9880;
+  --ok:         #4ade80;
+  --ok-lt:      rgba(74,222,128,.12);
+  --ok-bd:      rgba(74,222,128,.3);
+  --warn:       #facc15;
+  --warn-lt:    rgba(250,204,21,.12);
+  --warn-bd:    rgba(250,204,21,.3);
+  --err:        #f87171;
+  --err-lt:     rgba(248,113,113,.12);
+  --err-bd:     rgba(248,113,113,.3);
+  --accent:     var(--lime);
+  --accent-btn: var(--forest-md);
+  --shadow-sm:  0 2px 8px rgba(0,0,0,.35);
+  --shadow-md:  0 4px 24px rgba(0,0,0,.45);
+  color-scheme: dark;
+}
+
+[data-theme="light"] {
+  --bg:         #f5f7f5;
+  --bg-alt:     #edf2ee;
+  --surface:    #ffffff;
+  --surface2:   #f0f5f1;
+  --surface3:   #e4ede6;
+  --border:     #d1e0d5;
+  --border2:    #b3ceb9;
+  --ink:        #183e32;
+  --ink2:       #3d6650;
+  --ink3:       #6b9880;
+  --ok:         #15803d;
+  --ok-lt:      rgba(21,128,61,.1);
+  --ok-bd:      rgba(21,128,61,.28);
+  --warn:       #b45309;
+  --warn-lt:    rgba(180,83,9,.1);
+  --warn-bd:    rgba(180,83,9,.28);
+  --err:        #dc2626;
+  --err-lt:     rgba(220,38,38,.1);
+  --err-bd:     rgba(220,38,38,.28);
+  --accent:     var(--forest);
+  --accent-btn: var(--forest);
+  --shadow-sm:  0 2px 8px rgba(24,62,50,.08);
+  --shadow-md:  0 4px 24px rgba(24,62,50,.12);
+  color-scheme: light;
+}
+
+/* ══════════════════════════════════════════════
+   BASE
+   ══════════════════════════════════════════════ */
+*{box-sizing:border-box;margin:0;padding:0;}
+html,body{
+  min-height:100vh;
+  background:var(--bg);
+  color:var(--ink);
+  font-family:'DM Sans',-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;
+  font-size:14px;
+  -webkit-font-smoothing:antialiased;
+  transition:background .35s,color .35s;
+}
+a{color:inherit;text-decoration:none;}
+code,.mono{font-family:'JetBrains Mono',ui-monospace,monospace;}
+
+/* ══════════════════════════════════════════════
+   KEYFRAME ANIMATIONS
+   ══════════════════════════════════════════════ */
+@keyframes fadeUp {
+  from { opacity:0; transform:translateY(18px); }
+  to   { opacity:1; transform:translateY(0);    }
+}
+@keyframes fadeIn {
+  from { opacity:0; }
+  to   { opacity:1; }
+}
+@keyframes pulse-ring {
+  0%   { box-shadow:0 0 0 0   rgba(74,222,128,.5); }
+  70%  { box-shadow:0 0 0 7px rgba(74,222,128,0);  }
+  100% { box-shadow:0 0 0 0   rgba(74,222,128,0);  }
+}
+@keyframes shimmer {
+  0%   { background-position: -200% center; }
+  100% { background-position:  200% center; }
+}
+@keyframes spin {
+  to { transform:rotate(360deg); }
+}
+
+/* animate-on-load helpers */
+.anim-1 { animation:fadeUp .5s cubic-bezier(.22,.68,0,1.2) both; }
+.anim-2 { animation:fadeUp .5s .08s cubic-bezier(.22,.68,0,1.2) both; }
+.anim-3 { animation:fadeUp .5s .16s cubic-bezier(.22,.68,0,1.2) both; }
+.anim-4 { animation:fadeUp .5s .24s cubic-bezier(.22,.68,0,1.2) both; }
+.anim-5 { animation:fadeUp .5s .32s cubic-bezier(.22,.68,0,1.2) both; }
+
+/* ══════════════════════════════════════════════
+   TOPBAR
+   ══════════════════════════════════════════════ */
+.topbar {
+  position: sticky; top:0; z-index:999;
+  height: 56px; padding: 0 28px;
+  display: flex; align-items: center; justify-content: space-between; gap:12px;
+  background: rgba(13,26,20,.88);
+  backdrop-filter: blur(14px); -webkit-backdrop-filter:blur(14px);
+  border-bottom: 1px solid var(--border);
+  transition: background .35s, border-color .35s;
+  animation: fadeIn .4s ease both;
+}
+[data-theme="light"] .topbar {
+  background: rgba(245,247,245,.92);
+}
+
+.topbar-brand { display:flex; align-items:center; gap:10px; }
+.topbar-logo {
+  width:32px; height:32px; border-radius:9px;
+  background: var(--forest);
+  display:grid; place-items:center; color:var(--lime); flex:none;
+  transition: transform .2s, box-shadow .2s;
+}
+.topbar-logo:hover { transform:scale(1.08); box-shadow: var(--shadow-sm); }
+.topbar-logo svg { width:17px; height:17px; }
+.topbar-name { font-size:14.5px; font-weight:700; letter-spacing:-.025em; color:var(--ink); }
+.topbar-tag {
+  padding:2px 9px; border-radius:5px;
+  background:var(--lime-dim); border:1px solid rgba(216,238,155,.3);
+  color:var(--lime); font-family:'JetBrains Mono',monospace;
+  font-size:10px; font-weight:600;
+}
+[data-theme="light"] .topbar-tag {
+  background:rgba(24,62,50,.08); border-color:rgba(24,62,50,.2);
+  color:var(--forest);
+}
+
+.topbar-right { display:flex; align-items:center; gap:6px; }
+.topbar-nav { display:flex; gap:2px; }
+.topbar-nav a {
+  padding: 5px 11px; border-radius:7px; border:1px solid transparent;
+  color: var(--ink2); font-size:13px; font-weight:500;
+  transition: color .15s, background .15s, border-color .15s;
+  position:relative; overflow:hidden;
+}
+.topbar-nav a::after {
+  content:''; position:absolute; inset:0; opacity:0;
+  background:radial-gradient(circle at center, rgba(216,238,155,.12), transparent 70%);
+  transition:opacity .2s;
+}
+.topbar-nav a:hover { color:var(--ink); background:var(--surface2); }
+.topbar-nav a:hover::after { opacity:1; }
+.topbar-nav a.active {
+  color:var(--ink); background:var(--lime-dim); border-color:rgba(216,238,155,.28);
+}
+[data-theme="light"] .topbar-nav a.active {
+  background:rgba(24,62,50,.08); border-color:rgba(24,62,50,.2);
+}
+
+/* Theme toggle button */
+.theme-btn {
+  width:36px; height:36px; border-radius:8px;
+  display:grid; place-items:center; cursor:pointer;
+  border:1px solid var(--border2); background:var(--surface2);
+  color:var(--ink2); transition:all .2s;
+  user-select:none;
+}
+.theme-btn:hover { color:var(--ink); background:var(--surface3); transform:rotate(20deg); }
+.theme-btn svg { width:16px; height:16px; }
+
+/* ══════════════════════════════════════════════
+   PAGE WRAPPER
+   ══════════════════════════════════════════════ */
+.wrap { max-width:1100px; margin:0 auto; padding:36px 24px 72px; }
+
+/* ══════════════════════════════════════════════
+   PAGE HEADER
+   ══════════════════════════════════════════════ */
+.page-head { margin-bottom:30px; }
+.page-kicker {
+  display:inline-flex; align-items:center; gap:7px;
+  font-family:'JetBrains Mono',monospace; font-size:11px;
+  color:var(--lime); margin-bottom:12px;
+}
+[data-theme="light"] .page-kicker { color:var(--forest-md); }
+.kicker-dot {
+  width:8px; height:8px; border-radius:50%; background:var(--ok);
+  animation: pulse-ring 2.4s ease infinite;
+}
+[data-theme="light"] .kicker-dot { background:var(--forest-md); }
+.page-head h1 {
+  font-size:28px; font-weight:700; letter-spacing:-.03em; color:var(--ink);
+  margin-bottom:10px;
+  background: linear-gradient(120deg, var(--ink) 0%, var(--ink2) 100%);
+  -webkit-background-clip:text; -webkit-text-fill-color:transparent; background-clip:text;
+}
+[data-theme="light"] .page-head h1 {
+  background: linear-gradient(120deg, var(--forest) 0%, var(--forest-lt) 100%);
+  -webkit-background-clip:text; -webkit-text-fill-color:transparent; background-clip:text;
+}
+.page-head p { font-size:13.5px; color:var(--ink2); line-height:1.65; max-width:600px; }
+.page-actions { margin-top:18px; display:flex; gap:10px; flex-wrap:wrap; }
+
+/* ══════════════════════════════════════════════
+   BUTTONS
+   ══════════════════════════════════════════════ */
+.btn {
+  display:inline-flex; align-items:center; gap:7px;
+  padding:9px 18px; border-radius:8px; border:1px solid transparent;
+  font-size:13px; font-weight:600; cursor:pointer;
+  transition: all .18s cubic-bezier(.22,.68,0,1.2);
+  position:relative; overflow:hidden;
+}
+.btn::before {
+  content:''; position:absolute; inset:0; opacity:0;
+  background:linear-gradient(to bottom,rgba(255,255,255,.1),transparent);
+  transition:opacity .18s;
+}
+.btn:hover::before { opacity:1; }
+.btn:active { transform:translateY(1px) scale(.98); }
+
+.btn-primary {
+  background: var(--forest);
+  color: var(--lime);
+  box-shadow: 0 2px 10px rgba(24,62,50,.35);
+}
+.btn-primary:hover {
+  background: var(--forest-md);
+  box-shadow: 0 4px 18px rgba(24,62,50,.5);
+  transform: translateY(-1px);
+}
+.btn-ghost {
+  background:var(--surface2); border-color:var(--border2); color:var(--ink);
+}
+.btn-ghost:hover {
+  background:var(--surface3); border-color:var(--border2);
+  transform:translateY(-1px);
+}
+
+/* ══════════════════════════════════════════════
+   STATUS CARDS
+   ══════════════════════════════════════════════ */
+.status-grid {
+  display:grid;
+  grid-template-columns:repeat(4,minmax(0,1fr));
+  gap:14px; margin-bottom:28px;
+}
+.status-card {
+  background:var(--surface); border:1px solid var(--border);
+  border-radius:12px; padding:18px 20px;
+  box-shadow:var(--shadow-sm);
+  transition:border-color .2s, box-shadow .2s, transform .2s, background .35s;
+  cursor:default; position:relative; overflow:hidden;
+}
+.status-card::before {
+  content:''; position:absolute; top:0; left:0; right:0; height:2px;
+  background:linear-gradient(90deg,var(--forest-md),var(--lime));
+  opacity:0; transition:opacity .2s;
+}
+.status-card:hover {
+  border-color:var(--border2);
+  box-shadow: var(--shadow-md);
+  transform: translateY(-2px);
+}
+.status-card:hover::before { opacity:1; }
+
+.sc-label {
+  font-size:11px; font-weight:600; text-transform:uppercase; letter-spacing:.06em;
+  color:var(--ink3); margin-bottom:12px;
+  display:flex; align-items:center; justify-content:space-between;
+}
+.sc-val {
+  font-size:17px; font-weight:700; letter-spacing:-.02em; color:var(--ink);
+  margin-bottom:6px;
+}
+.sc-sub {
+  font-family:'JetBrains Mono',monospace; font-size:11px; color:var(--ink2);
+  white-space:nowrap; overflow:hidden; text-overflow:ellipsis;
+}
+
+/* pill */
+.pill {
+  display:inline-flex; align-items:center; gap:5px;
+  padding:2px 8px; border-radius:999px;
+  font-family:'JetBrains Mono',monospace; font-size:10px; font-weight:600;
+}
+.pill::before { content:''; width:5px; height:5px; border-radius:50%; background:currentColor; }
+.pill-ok   { background:var(--ok-lt);   color:var(--ok);   border:1px solid var(--ok-bd);   }
+.pill-warn { background:var(--warn-lt); color:var(--warn); border:1px solid var(--warn-bd); }
+.pill-err  { background:var(--err-lt);  color:var(--err);  border:1px solid var(--err-bd);  }
+
+/* loading shimmer on pill-warn */
+.pill-warn {
+  background-image:linear-gradient(90deg,var(--warn-lt) 25%,rgba(250,204,21,.22) 50%,var(--warn-lt) 75%);
+  background-size:200%;
+  animation:shimmer 1.6s linear infinite;
+}
+
+/* ══════════════════════════════════════════════
+   MAIN GRID
+   ══════════════════════════════════════════════ */
+.main-grid {
+  display:grid;
+  grid-template-columns:minmax(0,1fr) 300px;
+  gap:18px; align-items:start;
+}
+
+/* ══════════════════════════════════════════════
+   PANEL
+   ══════════════════════════════════════════════ */
+.panel {
+  background:var(--surface); border:1px solid var(--border);
+  border-radius:12px; overflow:hidden;
+  box-shadow:var(--shadow-sm);
+  transition:border-color .2s, background .35s;
+}
+.panel-head {
+  padding:14px 20px; background:var(--surface2);
+  border-bottom:1px solid var(--border);
+  display:flex; align-items:center; justify-content:space-between;
+  transition:background .35s;
+}
+.panel-head h2 { font-size:13.5px; font-weight:600; color:var(--ink); }
+.panel-head span { font-size:12px; color:var(--ink2); }
+
+/* ══════════════════════════════════════════════
+   MODULE TABLE
+   ══════════════════════════════════════════════ */
+.mod-table { width:100%; border-collapse:collapse; }
+.mod-table tr {
+  border-bottom:1px solid var(--border);
+  transition:background .15s;
+}
+.mod-table tr:last-child { border-bottom:none; }
+.mod-table tr:hover td { background:rgba(216,238,155,.04); }
+[data-theme="light"] .mod-table tr:hover td { background:rgba(24,62,50,.04); }
+.mod-table td { padding:14px 20px; vertical-align:middle; }
+.mod-name { font-size:13.5px; font-weight:600; color:var(--ink); }
+.mod-desc { font-size:12px; color:var(--ink2); margin-top:3px; line-height:1.45; }
+.mod-path {
+  font-family:'JetBrains Mono',monospace; font-size:11px;
+  color:var(--lime); white-space:nowrap;
+}
+[data-theme="light"] .mod-path { color:var(--forest-md); }
+.mod-link {
+  display:inline-flex; align-items:center; gap:5px;
+  padding:5px 11px; border-radius:7px; border:1px solid var(--border2);
+  font-size:12px; font-weight:500; color:var(--ink2);
+  transition: all .18s cubic-bezier(.22,.68,0,1.2);
+  white-space:nowrap;
+}
+.mod-link:hover {
+  color:var(--lime); border-color:var(--forest-md);
+  background:var(--lime-dim); transform:translateX(3px);
+}
+[data-theme="light"] .mod-link:hover {
+  color:var(--forest); border-color:var(--forest);
+  background:rgba(24,62,50,.07); transform:translateX(3px);
+}
+.mod-link svg { width:12px; height:12px; flex:none; }
+
+/* ══════════════════════════════════════════════
+   QUICK LINKS SIDEBAR
+   ══════════════════════════════════════════════ */
+.quick-links { display:flex; flex-direction:column; }
+.ql-item {
+  display:flex; align-items:center; justify-content:space-between; gap:10px;
+  padding:13px 18px; border-bottom:1px solid var(--border);
+  transition:background .15s, padding-left .18s;
+  cursor:pointer;
+}
+.ql-item:last-child { border-bottom:none; }
+.ql-item:hover { background:var(--surface2); padding-left:22px; }
+.ql-label { font-size:13px; font-weight:500; color:var(--ink); }
+.ql-sub   { font-size:11px; color:var(--ink2); margin-top:2px; }
+.ql-badge {
+  font-family:'JetBrains Mono',monospace; font-size:10px;
+  padding:2px 7px; border-radius:5px;
+  background:var(--surface2); border:1px solid var(--border2);
+  color:var(--ink2); white-space:nowrap; flex:none;
+  transition:background .15s;
+}
+.ql-item:hover .ql-badge {
+  background:var(--lime-dim); border-color:rgba(216,238,155,.3);
+  color:var(--lime);
+}
+[data-theme="light"] .ql-item:hover .ql-badge {
+  background:rgba(24,62,50,.08); border-color:var(--forest-md);
+  color:var(--forest);
+}
+
+/* ══════════════════════════════════════════════
+   INFO NOTE FOOTER
+   ══════════════════════════════════════════════ */
+.info-note {
+  margin-top:18px; padding:15px 20px; border-radius:12px;
+  background:var(--lime-dim); border:1px solid rgba(216,238,155,.2);
+  font-size:12.5px; color:var(--ink2); line-height:1.65;
+}
+[data-theme="light"] .info-note {
+  background:rgba(24,62,50,.06); border-color:rgba(24,62,50,.18);
+}
+.info-note strong { color:var(--lime); }
+[data-theme="light"] .info-note strong { color:var(--forest); }
+
+/* ══════════════════════════════════════════════
+   SCROLL-REVEAL (via IntersectionObserver)
+   ══════════════════════════════════════════════ */
+.reveal {
+  opacity:0; transform:translateY(20px);
+  transition:opacity .5s cubic-bezier(.22,.68,0,1.2),
+              transform .5s cubic-bezier(.22,.68,0,1.2);
+}
+.reveal.visible { opacity:1; transform:translateY(0); }
+
+/* ══════════════════════════════════════════════
+   DARK-MODE SWAGGER / REDOC OVERRIDES
+   ══════════════════════════════════════════════ */
+.swagger-ui .topbar{display:none!important;}
+.swagger-ui{font-family:'DM Sans',-apple-system,sans-serif!important;color:var(--ink)!important;}
+.swagger-ui .wrapper{max-width:1100px;padding:0 24px;}
+.swagger-ui .info{
+  margin:22px 0 16px;padding:20px 24px;
+  background:var(--surface);border:1px solid var(--border);border-radius:12px;
+}
+.swagger-ui .info .title{color:var(--ink)!important;font-weight:700!important;letter-spacing:-.02em;}
+.swagger-ui .info .title small{background:var(--surface2)!important;border:1px solid var(--border2);color:var(--lime)!important;}
+.swagger-ui .info .title small.version-stamp{background:var(--lime-dim)!important;border-color:rgba(216,238,155,.35);color:var(--lime-dk)!important;}
+.swagger-ui .info p,.swagger-ui .info li,.swagger-ui .opblock-description-wrapper p,
+.swagger-ui .parameter__name,.swagger-ui .parameter__type,
+.swagger-ui table thead tr th,.swagger-ui table thead tr td,
+.swagger-ui .response-col_status,.swagger-ui .response-col_description,
+.swagger-ui .model-title,.swagger-ui .model{color:var(--ink2)!important;}
+.swagger-ui .scheme-container{
+  background:var(--surface)!important;border:1px solid var(--border);border-radius:12px;
+  box-shadow:none!important;margin:0 auto 16px;max-width:1052px;padding:12px 20px!important;
+}
+.swagger-ui .btn.authorize{
+  background:var(--forest)!important;border-color:var(--forest)!important;
+  color:var(--lime)!important;border-radius:8px!important;font-weight:600!important;
+}
+.swagger-ui .btn.authorize svg{fill:var(--lime)!important;}
+.swagger-ui .filter-container{margin:0 0 14px!important;padding:0!important;}
+.swagger-ui .filter-container .operation-filter-input{
+  background:var(--surface)!important;border:1px solid var(--border2)!important;
+  border-radius:8px!important;color:var(--ink)!important;padding:9px 13px!important;margin:0!important;
+}
+.swagger-ui .opblock-tag-section{
+  background:var(--surface);border:1px solid var(--border);border-radius:12px;
+  margin-bottom:10px;padding:2px 14px;
+}
+.swagger-ui .opblock-tag{border-bottom:0!important;color:var(--ink)!important;font-family:'DM Sans',sans-serif!important;}
+.swagger-ui .opblock-tag small{color:var(--ink2)!important;}
+.swagger-ui .opblock-tag svg{fill:var(--ink2)!important;}
+.swagger-ui .opblock{border-radius:8px!important;box-shadow:none!important;}
+.swagger-ui .opblock .opblock-summary-path{font-family:'JetBrains Mono',monospace!important;font-size:12.5px!important;color:var(--ink)!important;}
+.swagger-ui .opblock .opblock-summary-description{color:var(--ink)!important;}
+.swagger-ui .opblock.opblock-get{background:rgba(74,222,128,.06)!important;border-color:rgba(74,222,128,.25)!important;}
+.swagger-ui .opblock.opblock-get .opblock-summary-method{background:#15803d!important;}
+.swagger-ui .opblock.opblock-post{background:rgba(216,238,155,.06)!important;border-color:rgba(216,238,155,.25)!important;}
+.swagger-ui .opblock.opblock-post .opblock-summary-method{background:#2e6b55!important;}
+.swagger-ui .opblock.opblock-put,.swagger-ui .opblock.opblock-patch{background:rgba(250,204,21,.06)!important;border-color:rgba(250,204,21,.25)!important;}
+.swagger-ui .opblock.opblock-put .opblock-summary-method,.swagger-ui .opblock.opblock-patch .opblock-summary-method{background:#b45309!important;}
+.swagger-ui .opblock.opblock-delete{background:rgba(248,113,113,.06)!important;border-color:rgba(248,113,113,.25)!important;}
+.swagger-ui .opblock.opblock-delete .opblock-summary-method{background:#dc2626!important;}
+.swagger-ui .opblock-section-header{background:var(--surface2)!important;box-shadow:none!important;}
+.swagger-ui .opblock-section-header h4{color:var(--ink)!important;}
+.swagger-ui .btn,.swagger-ui select,.swagger-ui input[type=text],.swagger-ui input[type=password],.swagger-ui textarea{
+  background:var(--bg)!important;color:var(--ink)!important;border-color:var(--border2)!important;
+}
+.swagger-ui .btn.execute{background:var(--forest-md)!important;border-color:var(--forest-md)!important;color:var(--lime)!important;}
+.swagger-ui .dialog-ux .modal-ux{background:var(--surface)!important;border:1px solid var(--border2)!important;color:var(--ink)!important;}
+.swagger-ui .dialog-ux .modal-ux-header h3,.swagger-ui .dialog-ux .modal-ux-content p,.swagger-ui .dialog-ux .modal-ux-content label{color:var(--ink)!important;}
+.swagger-ui section.models{background:var(--surface)!important;border:1px solid var(--border)!important;border-radius:12px!important;}
+.swagger-ui section.models h4{color:var(--ink)!important;}
+
+/* ══════════════════════════════════════════════
+   RESPONSIVE
+   ══════════════════════════════════════════════ */
+@media(max-width:900px){
+  .status-grid{grid-template-columns:repeat(2,1fr);}
+  .main-grid{grid-template-columns:1fr;}
+}
+@media(max-width:560px){
+  .topbar{height:auto;padding:10px 16px;flex-wrap:wrap;}
+  .status-grid{grid-template-columns:1fr;}
+  .wrap{padding:22px 14px 52px;}
+  .page-head h1{font-size:22px;}
+}
+"""
+
+# ─── SVG icons ────────────────────────────────────────────────────────────────
+_ICO_CODE = (
+    # Navigation arrow rotate 45° → northeast, sama dengan frontend PM-TRAVEL
+    '<svg viewBox="0 0 24 24" fill="none">'
+    '<g transform="rotate(45 12 12)">'
+    '<polygon points="12,2 22,22 12,17 2,22" fill="currentColor"/>'
+    '<line x1="12" y1="2" x2="12" y2="17" stroke="#183e32" stroke-width="1.6" stroke-linecap="round"/>'
+    '</g>'
+    '</svg>'
+)
+_ICO_EXT = (
+    '<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8"'
+    ' stroke-linecap="round" stroke-linejoin="round">'
+    '<path d="M14 4h2v2m0-2-6 6M8 4H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h10a1 1 0 0 0 1-1v-3"/></svg>'
+)
+_ICO_SUN = (
+    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"'
+    ' stroke-linecap="round" stroke-linejoin="round">'
+    '<circle cx="12" cy="12" r="4"/>'
+    '<path d="M12 2v2M12 20v2M4.22 4.22l1.42 1.42M18.36 18.36l1.42 1.42'
+    'M2 12h2M20 12h2M4.22 19.78l1.42-1.42M18.36 5.64l1.42-1.42"/></svg>'
+)
+_ICO_MOON = (
+    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"'
+    ' stroke-linecap="round" stroke-linejoin="round">'
+    '<path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>'
+)
+_ICO_ARR = (
+    '<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8"'
+    ' stroke-linecap="round" stroke-linejoin="round">'
+    '<path d="M4 10h12m-5-5 5 5-5 5"/></svg>'
+)
+
+
+def _topbar(active: str) -> str:
+    links = [
+        ("/",             "Overview",    "portal"),
+        ("/docs",         "Swagger UI",  "docs"),
+        ("/redoc",        "ReDoc",       "redoc"),
+        ("/openapi.json", "OpenAPI JSON","openapi"),
+    ]
+    nav = "".join(
+        f'<a class="{"active" if key == active else ""}" href="{href}">{label}</a>'
+        for href, label, key in links
+    )
+    return f"""
+<header class="topbar">
+  <div class="topbar-brand">
+    <a class="topbar-logo" href="/">{_ICO_CODE}</a>
+    <span class="topbar-name">PM-TRAVEL</span>
+    <span class="topbar-tag">Backend · :8001</span>
+  </div>
+  <div class="topbar-right">
+    <nav class="topbar-nav">{nav}</nav>
+    <button class="theme-btn" id="theme-toggle" aria-label="Toggle tema" title="Ganti tema">
+      <span id="theme-icon">{_ICO_SUN}</span>
+    </button>
+  </div>
+</header>"""
+
+
+def _inject_chrome(html_str: str, active: str) -> str:
+    """Inject dark stylesheet + topbar + theme toggle ke Swagger/ReDoc HTML."""
+    head = (
+        '<link rel="preconnect" href="https://fonts.googleapis.com" />'
+        '<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />'
+        f'<link rel="stylesheet" href="/backend-ui.css?v={CSS_VERSION}" />'
+    )
+    theme_script = """<script>
+(function(){
+  var t=localStorage.getItem('pmtravel-theme')||'dark';
+  if(t==='light') document.documentElement.setAttribute('data-theme','light');
+})();
+</script>"""
+    html_str = html_str.replace("</head>", f"{theme_script}{head}</head>", 1)
+    topbar_and_toggle = _topbar(active) + """<script>
+(function(){
+  var btn=document.getElementById('theme-toggle');
+  var icon=document.getElementById('theme-icon');
+  var SUN=""" + f'"{_ICO_SUN}"' + """;
+  var MOON=""" + f'"{_ICO_MOON}"' + """;
+  function apply(t){
+    if(t==='light'){document.documentElement.setAttribute('data-theme','light');icon.innerHTML=MOON;}
+    else{document.documentElement.removeAttribute('data-theme');icon.innerHTML=SUN;}
+    localStorage.setItem('pmtravel-theme',t);
+  }
+  apply(localStorage.getItem('pmtravel-theme')||'dark');
+  btn.addEventListener('click',function(){
+    var cur=document.documentElement.getAttribute('data-theme')==='light'?'light':'dark';
+    apply(cur==='light'?'dark':'light');
+  });
+})();
+</script>"""
+    return html_str.replace("<body>", f"<body>{topbar_and_toggle}", 1)
+
+
+def _portal_html(title: str, version: str, tags: list[dict]) -> str:
+    """Render halaman / — Admin Portal dark/light dengan motion."""
+
+    # Module rows
+    rows = []
+    for tag in tags:
+        name = tag["name"]
+        path, default_desc = TAG_META.get(name, ("/api/*", tag.get("description", "")))
+        desc = tag.get("description") or default_desc
+        anchor = quote(name)
+        rows.append(
+            f'<tr>'
+            f'  <td>'
+            f'    <div class="mod-name">{escape(name)}</div>'
+            f'    <div class="mod-desc">{escape(desc)}</div>'
+            f'  </td>'
+            f'  <td><span class="mod-path mono">{escape(path)}</span></td>'
+            f'  <td style="text-align:right">'
+            f'    <a class="mod-link" href="/docs#{anchor}">{_ICO_EXT} Swagger</a>'
+            f'  </td>'
+            f'</tr>'
+        )
+    module_rows = "".join(rows)
+    n_modules = len(tags)
+
+    # Quick links
+    quick = [
+        ("/docs",         "Swagger UI",    "Uji endpoint interaktif",    "GET /docs"),
+        ("/redoc",        "ReDoc",         "Dokumentasi referensi",      "GET /redoc"),
+        ("/health",       "Health Check",  "Liveness probe API",         "GET /health"),
+        ("/health/db",    "Database Check","Koneksi PostgreSQL/PostGIS",  "GET /health/db"),
+        ("/openapi.json", "OpenAPI JSON",  "Skema kontrak API lengkap",  "GET /openapi.json"),
+    ]
+    ql_items = "".join(
+        f'<a class="ql-item" href="{href}">'
+        f'  <div><div class="ql-label">{label}</div><div class="ql-sub">{sub}</div></div>'
+        f'  <span class="ql-badge">{badge}</span>'
+        f'</a>'
+        for href, label, sub, badge in quick
+    )
+
+    return f"""<!doctype html>
+<html lang="id">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#0d1a14" />
+    <link rel="icon" type="image/svg+xml" href="/pm-travel.svg" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link rel="stylesheet" href="/backend-ui.css?v={CSS_VERSION}" />
+    <title>{escape(title)} · Admin Portal</title>
+    <script>
+      (function(){{
+        var t=localStorage.getItem('pmtravel-theme')||'dark';
+        if(t==='light') document.documentElement.setAttribute('data-theme','light');
+      }})();
+    </script>
+  </head>
+  <body>
+    {_topbar("portal")}
+
+    <main class="wrap">
+
+      <!-- Page header -->
+      <div class="page-head anim-1">
+        <div class="page-kicker">
+          <span class="kicker-dot" aria-hidden="true"></span>
+          <span>PM-TRAVEL BACKEND · v{escape(version)} · OAS 3.1</span>
+        </div>
+        <h1>Backend API — Admin Portal</h1>
+        <p>
+          Layanan REST API PM-TRAVEL untuk operasional armada koridor
+          Tanjung Karang &rarr; Hajimena &rarr; Kotabumi.
+          Gunakan Swagger UI untuk menguji endpoint. Autentikasi via JWT Bearer dari
+          <code class="mono">/api/auth/login</code>.
+        </p>
+        <div class="page-actions">
+          <a class="btn btn-primary" href="/docs">{_ICO_EXT}&nbsp;Swagger UI</a>
+          <a class="btn btn-ghost" href="/redoc">ReDoc Reference</a>
+        </div>
+      </div>
+
+      <!-- Status cards -->
+      <div class="status-grid" role="region" aria-label="Status Layanan">
+        <div class="status-card anim-2">
+          <div class="sc-label">
+            <span>API Service</span>
+            <span id="api-pill" class="pill pill-warn">Checking</span>
+          </div>
+          <div id="api-latency" class="sc-val">— ms</div>
+          <div class="sc-sub">FastAPI · Uvicorn · :8001</div>
+        </div>
+        <div class="status-card anim-3">
+          <div class="sc-label">
+            <span>Database</span>
+            <span id="db-pill" class="pill pill-warn">Checking</span>
+          </div>
+          <div id="db-name" class="sc-val">—</div>
+          <div id="db-sub" class="sc-sub">PostgreSQL / PostGIS</div>
+        </div>
+        <div class="status-card anim-4">
+          <div class="sc-label">
+            <span>Autentikasi</span>
+            <span class="pill pill-ok">JWT HS256</span>
+          </div>
+          <div class="sc-val">Bearer Token</div>
+          <div class="sc-sub">TTL 30 menit · UTC</div>
+        </div>
+        <div class="status-card anim-5">
+          <div class="sc-label">
+            <span>Cakupan API</span>
+            <span class="pill pill-ok">OAS 3.1</span>
+          </div>
+          <div class="sc-val">{n_modules} Modul</div>
+          <div class="sc-sub">Jarak dalam meter · WGS84</div>
+        </div>
+      </div>
+
+      <!-- Main grid -->
+      <div class="main-grid">
+
+        <!-- Module directory -->
+        <div class="panel reveal">
+          <div class="panel-head">
+            <h2>Direktori Endpoint API</h2>
+            <span>{n_modules} kelompok endpoint</span>
+          </div>
+          <table class="mod-table">
+            <tbody>{module_rows}</tbody>
+          </table>
+        </div>
+
+        <!-- Quick links sidebar -->
+        <div class="panel reveal" style="transition-delay:.08s">
+          <div class="panel-head">
+            <h2>Akses Cepat</h2>
+          </div>
+          <div class="quick-links">{ql_items}</div>
+        </div>
+
+      </div>
+
+      <!-- Footer note -->
+      <div class="info-note reveal" style="transition-delay:.16s">
+        <strong>Catatan Admin:</strong>
+        Waktu selalu UTC. Jarak GPS adalah garis lurus dalam <strong>meter</strong>.
+        ETA bernilai <code class="mono">unavailable</code> sampai integrasi PM-15 tersedia.
+        Kelola armada & perangkat via Swagger di <code class="mono">/docs</code>.
+      </div>
+    </main>
+
+    <script>
+      /* ── Theme toggle ── */
+      (function(){{
+        var btn  = document.getElementById('theme-toggle');
+        var icon = document.getElementById('theme-icon');
+        var SUN  = {repr(_ICO_SUN)};
+        var MOON = {repr(_ICO_MOON)};
+        function apply(t){{
+          if(t==='light'){{document.documentElement.setAttribute('data-theme','light');icon.innerHTML=MOON;}}
+          else{{document.documentElement.removeAttribute('data-theme');icon.innerHTML=SUN;}}
+          localStorage.setItem('pmtravel-theme',t);
+        }}
+        apply(localStorage.getItem('pmtravel-theme')||'dark');
+        btn.addEventListener('click',function(){{
+          var cur=document.documentElement.getAttribute('data-theme')==='light'?'light':'dark';
+          apply(cur==='light'?'dark':'light');
+        }});
+      }})();
+
+      /* ── Health fetch ── */
+      (async function checkHealth(){{
+        var apiPill    = document.getElementById('api-pill');
+        var apiLatency = document.getElementById('api-latency');
+        var dbPill     = document.getElementById('db-pill');
+        var dbName     = document.getElementById('db-name');
+        var dbSub      = document.getElementById('db-sub');
+
+        var t0 = performance.now();
+        try {{
+          var r = await fetch('/health');
+          var ms = Math.max(1, Math.round(performance.now() - t0));
+          if (r.ok) {{
+            apiPill.className = 'pill pill-ok';
+            apiPill.textContent = 'Online';
+            apiLatency.textContent = ms + ' ms';
+          }} else throw new Error('HTTP ' + r.status);
+        }} catch(_) {{
+          apiPill.className = 'pill pill-err';
+          apiPill.textContent = 'Offline';
+          apiLatency.textContent = '—';
+        }}
+
+        try {{
+          var r2 = await fetch('/health/db');
+          var d  = await r2.json();
+          if (r2.ok && d.status === 'ok') {{
+            dbPill.className = 'pill pill-ok';
+            dbPill.textContent = 'Connected';
+            dbName.textContent = d.database;
+            dbSub.textContent  = 'Role: ' + d.user + ' · PostGIS ' + String(d.postgis).split(' ')[0];
+          }} else throw new Error(d.detail || 'Unavailable');
+        }} catch(_) {{
+          dbPill.className = 'pill pill-err';
+          dbPill.textContent = 'Offline';
+          dbName.textContent = 'Unavailable';
+          dbSub.textContent  = 'Periksa /health/db';
+        }}
+      }})();
+
+      /* ── Scroll-reveal ── */
+      (function(){{
+        var els = document.querySelectorAll('.reveal');
+        var io  = new IntersectionObserver(function(entries){{
+          entries.forEach(function(e){{
+            if(e.isIntersecting){{ e.target.classList.add('visible'); io.unobserve(e.target); }}
+          }});
+        }}, {{threshold:0.1}});
+        els.forEach(function(el){{ io.observe(el); }});
+      }})();
+    </script>
+  </body>
+</html>"""
+
+
+def register_backend_ui(app: FastAPI, *, tags: list[dict]) -> None:
+    """Daftarkan rute UI backend (di luar skema OpenAPI agar kontrak API bersih)."""
+    no_cache = {"Cache-Control": "no-store"}
+
+    @app.get("/pm-travel.svg", include_in_schema=False)
+    def brand_favicon():
+        return Response(content=BRAND_SVG, media_type="image/svg+xml")
+
+    @app.get("/backend-ui.css", include_in_schema=False)
+    def backend_ui_stylesheet():
+        return Response(content=BACKEND_UI_CSS, media_type="text/css", headers=no_cache)
+
+    @app.get("/", include_in_schema=False)
+    def backend_portal():
+        return HTMLResponse(_portal_html(app.title, app.version, tags), headers=no_cache)
+
+    @app.get("/docs", include_in_schema=False)
+    def styled_swagger_ui():
+        response = get_swagger_ui_html(
+            openapi_url=app.openapi_url or "/openapi.json",
+            title=f"{app.title} — Swagger UI",
+            swagger_favicon_url="/pm-travel.svg",
+            swagger_ui_parameters=app.swagger_ui_parameters,
+        )
+        return HTMLResponse(_inject_chrome(response.body.decode("utf-8"), "docs"), headers=no_cache)
+
+    @app.get("/redoc", include_in_schema=False)
+    def styled_redoc():
+        response = get_redoc_html(
+            openapi_url=app.openapi_url or "/openapi.json",
+            title=f"{app.title} — ReDoc",
+            redoc_favicon_url="/pm-travel.svg",
+        )
+        return HTMLResponse(_inject_chrome(response.body.decode("utf-8"), "redoc"), headers=no_cache)
