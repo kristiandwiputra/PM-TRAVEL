@@ -4,11 +4,12 @@ import secrets
 from datetime import datetime, timezone
 from uuid import UUID, uuid4
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query
 from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 from auth import require_roles
 from database import engine
+from eta_trainer import retrain_from_completed_trips
 from trip_core import iso, owned_trip, trip_view
 from api_schemas import (
     GPSHistoryResponse, OperatorTripResponse, PROTECTED_RESPONSES, RequestModel,
@@ -139,7 +140,7 @@ def arrive_hajimena(trip_id: str, user=Depends(require_roles('operator','admin')
 
 @router.post('/{trip_id}/complete', response_model=TripEndedResponse,
              summary='Selesaikan di Kotabumi setelah Hajimena dan cabut kode publik')
-def complete_trip(trip_id: str, user=Depends(require_roles('operator','admin'))):
+def complete_trip(trip_id: str, background_tasks: BackgroundTasks, user=Depends(require_roles('operator','admin'))):
     with engine.begin() as conn:
         trip = owned_trip(conn, trip_id, user, for_update=True)
         if trip['status'] != 'active':
@@ -149,6 +150,7 @@ def complete_trip(trip_id: str, user=Depends(require_roles('operator','admin')))
         ended = conn.execute(text('''UPDATE trips
            SET status='completed', ended_at=NOW(), public_code_hash=NULL
            WHERE trip_id=:trip_id RETURNING ended_at'''), {'trip_id':trip_id}).scalar_one()
+    background_tasks.add_task(retrain_from_completed_trips, trip_id)
     return {'trip_id':trip_id,'status':'completed','ended_at':iso(ended)}
 
 

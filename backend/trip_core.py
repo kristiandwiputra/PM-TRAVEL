@@ -3,6 +3,7 @@ from datetime import timezone
 from fastapi import HTTPException
 from sqlalchemy import text
 from telemetry_status import location_freshness
+from eta_service import predict_target_eta
 
 
 def iso(dt):
@@ -43,7 +44,7 @@ def location_for_trip(conn, trip_id, include_internal=False):
     # GPS position must belong to this trip; another trip's vehicle cache is not used.
     # trip_id was validated at ingestion; current device assignment must not erase history.
     valid = conn.execute(text('''
-        SELECT p.observed_at, p.received_at, p.latitude, p.longitude,
+        SELECT p.message_id, p.observed_at, p.received_at, p.latitude, p.longitude,
                p.speed_kmh, p.satellites, p.hdop
         FROM gps_positions p
         WHERE p.trip_id=:trip_id AND p.gps_valid=TRUE
@@ -70,6 +71,7 @@ def location_for_trip(conn, trip_id, include_internal=False):
         result['last_seen'] = iso(activity['received_at']) if activity else None
         result['satellites'] = valid['satellites'] if valid else None
         result['hdop'] = valid['hdop'] if valid else None
+        result['source_message_id'] = valid['message_id'] if valid else None
     return result
 
 
@@ -114,19 +116,45 @@ def distance_for_trip(conn, trip_id, location, targets):
             'unit': 'meter', 'per_target': remaining}
 
 
+def valid_gps_history_for_trip(conn, trip):
+    if trip['started_at'] is None:
+        return []
+    ended_filter = ' AND p.observed_at <= :ended_at' if trip['ended_at'] is not None else ''
+    params = {'trip_id': trip['trip_id'], 'started_at': trip['started_at']}
+    if trip['ended_at'] is not None:
+        params['ended_at'] = trip['ended_at']
+    rows = conn.execute(text('''
+        SELECT p.observed_at, p.latitude, p.longitude, p.speed_kmh
+        FROM gps_positions p
+        WHERE p.trip_id=:trip_id AND p.gps_valid=TRUE
+          AND p.observed_at IS NOT NULL AND p.location IS NOT NULL
+          AND p.latitude BETWEEN -90 AND 90 AND p.longitude BETWEEN -180 AND 180
+          AND p.observed_at >= :started_at''' + ended_filter + '''
+        ORDER BY p.observed_at ASC, p.id ASC
+    '''), params).mappings().all()
+    return [dict(r) for r in rows]
+
+
 def trip_view(conn, trip, include_internal=False):
     targets = trip_targets(conn, trip['trip_id'])
     location = location_for_trip(conn, trip['trip_id'], include_internal)
     distances = distance_for_trip(conn, trip['trip_id'], location, targets)
+    gps_history = valid_gps_history_for_trip(conn, trip) if location['latitude'] is not None else []
     remaining_by_id = {x['target_id']: x['remaining_straight_line_m']
                        for x in distances.pop('per_target')}
     for t in targets:
         t['remaining_straight_line_m'] = remaining_by_id.get(t['target_id'])
-        t['eta'] = {'status': 'unavailable', 'predicted_arrival_at': None,
-                    'predicted_duration_seconds': None, 'model_version': None,
-                    'reason': 'PM_15_not_integrated'}
+        t['eta'] = predict_target_eta(
+            trip=trip,
+            target=t,
+            location=location,
+            gps_history=gps_history,
+            include_internal=include_internal,
+        )
         if not include_internal:
             t.pop('target_id')
+    if include_internal:
+        location.pop('source_message_id', None)
     payload = {'status': trip['status'], 'started_at': iso(trip['started_at']),
                'ended_at': iso(trip['ended_at']),
                'arrived_hajimena_at': iso(trip['arrived_hajimena_at']),

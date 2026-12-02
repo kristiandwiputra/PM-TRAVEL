@@ -6,15 +6,21 @@ from route_targets_api import router as route_targets_router
 from devices_api import router as devices_router
 from vehicles_api import router as vehicles_router
 from auth import router as auth_router
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from sqlalchemy import text
 from sqlalchemy.exc import OperationalError, SQLAlchemyError, TimeoutError as PoolTimeoutError
 
+from auth import require_roles
 from database import engine, settings
-from api_schemas import DatabaseHealthResponse, ErrorResponse, HealthResponse
+from api_schemas import (
+    DatabaseHealthResponse, ErrorResponse, ETAModelStatusResponse,
+    ETARetrainResponse, HealthResponse, PROTECTED_RESPONSES,
+)
 from backend_ui import register_backend_ui
+from eta_service import get_eta_registry
+from eta_trainer import retrain_from_completed_trips
 
 logger = logging.getLogger('pmtravel.api')
 
@@ -26,6 +32,7 @@ OPENAPI_TAGS = [
     {'name': 'Route Targets', 'description': 'Konfigurasi dua target untuk trip berikutnya.'},
     {'name': 'Trips', 'description': 'Siklus perjalanan, snapshot target, jarak, dan riwayat GPS internal.'},
     {'name': 'Passenger', 'description': 'Ringkasan aktif melalui kode publik, tanpa ID internal.'},
+    {'name': 'ETA', 'description': 'Status model ETA (PM_14/PM_15) dan kalibrasi otomatis dari perjalanan lokal.'},
 ]
 
 
@@ -38,7 +45,7 @@ app = FastAPI(
         'Penumpang menggunakan kode publik yang hanya berlaku selama trip aktif.\n\n'
         '**Waktu dan jarak:** waktu berzona UTC, usia posisi dihitung dari `observed_at`, '
         'jarak dalam meter. Jarak GPS/garis lurus bukan jarak rute jalan. '
-        'ETA tetap `unavailable` sampai integrasi PM_15 tersedia.'
+        'ETA menggunakan model ML dan fallback koridor sesuai status integrasi PM_15.'
     ),
     version="0.2.0",
     docs_url=None,
@@ -123,3 +130,22 @@ def database_health():
             status_code=503,
             detail="Database unavailable",
         )
+
+
+@app.on_event("startup")
+def load_eta_on_startup():
+    get_eta_registry()
+
+
+@app.get("/api/eta/status", tags=["ETA"], response_model=ETAModelStatusResponse,
+         responses=PROTECTED_RESPONSES,
+         summary="Status model ETA aktif dan parameter kalibrasi koridor Lampung")
+def eta_status(user=Depends(require_roles('operator', 'admin'))):
+    return get_eta_registry().status_snapshot()
+
+
+@app.post("/api/eta/retrain", tags=["ETA"], response_model=ETARetrainResponse,
+          responses=PROTECTED_RESPONSES,
+          summary="Jalankan kalibrasi/latihan ulang model ETA dari trip completed lokal")
+def eta_retrain(user=Depends(require_roles('admin'))):
+    return retrain_from_completed_trips(trigger_trip_id="manual-admin")

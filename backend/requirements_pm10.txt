@@ -10,3 +10,6 @@ pwdlib[argon2]
 PyJWT
 httpx
 paho-mqtt>=2,<3
+numpy
+joblib
+scikit-learn

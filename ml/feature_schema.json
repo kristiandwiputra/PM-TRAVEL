@@ -1,0 +1,16 @@
+{
+  "schema_version": "eta_dynamic_universal_v1",
+  "target": "remaining_travel_time_sec",
+  "features": [
+    "remaining_straight_km",
+    "distance_traveled_so_far_km",
+    "elapsed_time_sec",
+    "avg_speed_so_far_kmh",
+    "recent_speed_kmh",
+    "recent_avg_speed_3_kmh",
+    "jam_mulai",
+    "menit_mulai",
+    "hari_dalam_minggu"
+  ],
+  "notes": "9 fitur universal turunan travel_dataset.ipynb tanpa koordinat absolut Porto agar model dapat bekerja di koridor Lampung."
+}

@@ -175,6 +175,7 @@ function normalizeTrip(raw) {
     vehicleId: raw.vehicle_id === null || raw.vehicle_id === undefined ? null : String(raw.vehicle_id),
     status: String(raw.status ?? 'unknown'),
     eta: raw.eta_prediction ?? raw.eta ?? null,
+    targets: Array.isArray(raw.targets) ? raw.targets : [],
   }
 }
 
@@ -222,9 +223,28 @@ export async function loadDashboard(token) {
   }
   if (results[2].status === 'rejected') warnings.push('Konfigurasi target belum dapat dibaca; peta memakai titik referensi koridor.')
 
+  const rawTrips = asList(results[1].value, ['trips']).map(normalizeTrip)
+  const activeToEnrich = rawTrips.filter((t) => t.status === 'active' && !t.targets.length && t.id && t.id !== '—')
+  const enrichedById = {}
+  if (activeToEnrich.length) {
+    const detailResults = await Promise.allSettled(
+      activeToEnrich.map((t) => request('/trips/' + encodeURIComponent(t.id), { token })),
+    )
+    activeToEnrich.forEach((t, idx) => {
+      const res = detailResults[idx]
+      if (res.status === 'fulfilled' && res.value) {
+        enrichedById[t.id] = res.value
+      }
+    })
+  }
+  const trips = rawTrips.map((t) => {
+    const detail = enrichedById[t.id]
+    return detail ? { ...t, targets: Array.isArray(detail.targets) ? detail.targets : [] } : t
+  })
+
   return {
     vehicles,
-    trips: asList(results[1].value, ['trips']).map(normalizeTrip),
+    trips,
     targets: results[2].status === 'fulfilled'
       ? asList(results[2].value, ['targets', 'route_targets']).map(normalizeTarget).filter(Boolean)
         .sort((a, b) => a.sequence - b.sequence)

@@ -1,0 +1,40 @@
+{
+  "model_version": "porto-base-rf-v1.0",
+  "model_class": "RandomForestRegressor",
+  "artifact_path": "eta_base_rf.joblib",
+  "sha256": "c6ee27f4471bc4de2006a20197e818f4fdb42bfa4847a23bd7f7607b01ab7347",
+  "artifact_size_mb": 2.307,
+  "schema_version": "eta_dynamic_universal_v1",
+  "features": [
+    "remaining_straight_km",
+    "distance_traveled_so_far_km",
+    "elapsed_time_sec",
+    "avg_speed_so_far_kmh",
+    "recent_speed_kmh",
+    "recent_avg_speed_3_kmh",
+    "jam_mulai",
+    "menit_mulai",
+    "hari_dalam_minggu"
+  ],
+  "trained_on": "porto_train_csv_domain_base",
+  "local_lampung_calibrated": false,
+  "local_trips_count": 0,
+  "train_snapshots": 120000,
+  "test_snapshots": 30000,
+  "unique_trips": 50000,
+  "training_seconds": 8.28,
+  "sklearn_version": "1.9.1",
+  "metrics_porto_holdout": {
+    "model_mae_seconds": 86.15,
+    "model_rmse_seconds": 187.37,
+    "baseline_mae_seconds": 181.98,
+    "baseline_rmse_seconds": 351.05
+  },
+  "lampung_calibration": {
+    "detour_factor": 1.25,
+    "default_corridor_speed_kmh": 42.0,
+    "hajimena_speed_kmh": 36.0,
+    "kotabumi_speed_kmh": 45.0
+  },
+  "created_at": "2026-12-02T18:19:13.632672Z"
+}

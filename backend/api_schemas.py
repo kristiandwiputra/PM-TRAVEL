@@ -114,12 +114,21 @@ class OperatorPosition(PassengerPosition):
     hdop: float | None
 
 
-class UnavailableETA(BaseModel):
-    status: Literal['unavailable']
-    predicted_arrival_at: None = None
-    predicted_duration_seconds: None = None
-    model_version: None = None
-    reason: Literal['PM_15_not_integrated']
+ETAStatus = Literal['predicted', 'fallback', 'unavailable']
+
+
+class PassengerETA(BaseModel):
+    status: ETAStatus
+    predicted_arrival_at: datetime | None = None
+    predicted_duration_seconds: int | None = None
+    generated_at: datetime | None = None
+    method: str | None = None
+    model_version: str | None = None
+    reason: str | None = None
+
+
+class OperatorETA(PassengerETA):
+    source_message_id: str | None = None
 
 
 class PassengerTarget(BaseModel):
@@ -128,11 +137,37 @@ class PassengerTarget(BaseModel):
     latitude: float
     longitude: float
     remaining_straight_line_m: float | None
-    eta: UnavailableETA
+    eta: PassengerETA
 
 
-class OperatorTarget(PassengerTarget):
+class OperatorTarget(BaseModel):
     target_id: int
+    sequence_no: int
+    name: str
+    latitude: float
+    longitude: float
+    remaining_straight_line_m: float | None
+    eta: OperatorETA
+
+
+class ETAModelStatusResponse(BaseModel):
+    loaded: bool
+    load_error: str | None = None
+    model_version: str | None = None
+    local_lampung_calibrated: bool
+    local_trips_count: int
+    calibration: dict[str, float]
+
+
+class ETARetrainResponse(BaseModel):
+    updated: bool
+    reason: str | None = None
+    retrained_model: bool | None = None
+    reloaded: bool | None = None
+    model_version: str | None = None
+    completed_trips_total: int
+    valid_labeled_trips: int
+    valid_snapshots: int
 
 
 class TripDistance(BaseModel):

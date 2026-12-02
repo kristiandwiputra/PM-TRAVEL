@@ -82,8 +82,59 @@ function formatPosition(position) {
   return position ? `${position[0].toFixed(6)}, ${position[1].toFixed(6)}` : 'Belum tersedia'
 }
 
+const etaReasonText = {
+  no_valid_gps: 'Menunggu GPS valid',
+  gps_data_stale: 'Data GPS terlambat (>30 dtk)',
+  gps_no_update: 'Tidak ada pembaruan GPS',
+  invalid_gps_timestamp: 'Waktu GPS tidak valid',
+  trip_not_active: 'Trip belum aktif',
+  target_already_reached: 'Sudah tiba di titik ini',
+  awaiting_local_lampung_calibration: 'Estimasi rute koridor Lampung',
+  base_model_short_range: 'Prediksi AI jarak pendek',
+  vehicle_stationary_corridor_speed: 'Kendaraan berhenti (kecepatan rute)',
+  model_unavailable_fallback: 'Estimasi kecepatan rute',
+}
+
+function formatDurationMinutes(seconds) {
+  if (seconds === null || seconds === undefined || !Number.isFinite(Number(seconds))) return 'Belum tersedia'
+  const totalMin = Math.max(0, Math.round(Number(seconds) / 60))
+  if (totalMin < 60) return `± ${totalMin} menit`
+  const jam = Math.floor(totalMin / 60)
+  const sisa = totalMin % 60
+  return sisa > 0 ? `± ${jam} jam ${sisa} mnt` : `± ${jam} jam`
+}
+
+function formatClockWIB(value) {
+  if (!value) return null
+  const date = new Date(value)
+  if (Number.isNaN(date.getTime())) return null
+  return new Intl.DateTimeFormat('id-ID', {
+    timeZone: 'Asia/Jakarta',
+    hour: '2-digit',
+    minute: '2-digit',
+  }).format(date) + ' WIB'
+}
+
+function formatTargetEta(eta) {
+  if (!eta || eta.status === 'unavailable') {
+    return etaReasonText[eta?.reason] ?? 'Belum tersedia'
+  }
+  const dur = formatDurationMinutes(eta.predicted_duration_seconds)
+  const clk = formatClockWIB(eta.predicted_arrival_at)
+  const tag = eta.status === 'fallback' ? ' (Estimasi rute)' : ''
+  return clk ? `${dur} (Tiba ${clk})${tag}` : `${dur}${tag}`
+}
+
 function etaLabel(trips, vehicleId) {
   const trip = trips.find((item) => item.vehicleId === vehicleId && item.status === 'active')
+  if (!trip) return 'Belum ada trip aktif'
+  if (Array.isArray(trip.targets) && trip.targets.length) {
+    const parts = trip.targets.map((t) => {
+      if (t.eta?.reason === 'target_already_reached') return `${t.name}: Sudah tiba`
+      return `${t.name}: ${formatTargetEta(t.eta)}`
+    })
+    return parts.join(' • ')
+  }
   if (!trip?.eta || trip.eta.status === 'unavailable') return 'Belum tersedia'
   const value = trip.eta.eta_minutes ?? trip.eta.minutes
   return Number.isFinite(Number(value)) && value !== null && value !== undefined
@@ -890,6 +941,25 @@ function TripDetailModal({ trip, token, onClose, onUpdated }) {
             </div>
           </div>
 
+          {Array.isArray(detail.targets) && detail.targets.length > 0 && (
+            <div className="trip-modal-section" style={{ marginTop: '12px' }}>
+              <h3 className="trip-modal-section-title">Estimasi Waktu Tiba (ETA) per Target</h3>
+              <div className="trip-info-grid">
+                {detail.targets.map((t) => (
+                  <div key={t.sequence_no ?? t.name} className="trip-info-item">
+                    <span>{t.name} ({t.remaining_straight_line_m != null ? `${(t.remaining_straight_line_m / 1000).toFixed(1)} km` : '—'})</span>
+                    <strong>{formatTargetEta(t.eta)}</strong>
+                    {t.eta?.method && (
+                      <small style={{ color: '#5c7265', fontSize: '11px' }}>
+                        {t.eta.status === 'predicted' ? 'AI' : 'Fallback'} &bull; {t.eta.model_version ?? t.eta.method}
+                      </small>
+                    )}
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
           <div className="trip-controls-card">
             <span className="trip-controls-title">Kontrol Alur Perjalanan (Operator)</span>
             <div className="trip-controls-actions">
@@ -1576,7 +1646,7 @@ function PassengerTrackPage({ code, onBack }) {
                 </div>
                 <div className="passenger-target-stat">
                   <span>Estimasi Tiba (ETA)</span>
-                  <strong>Belum tersedia (PM_15)</strong>
+                  <strong>{formatTargetEta(target.eta)}</strong>
                 </div>
               </div>
             </div>

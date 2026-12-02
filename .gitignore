@@ -27,3 +27,7 @@ build/
 *.bak
 Thumbs.db
 .DS_Store
+
+# Artefak auto-retrain lokal runtime (model dasar tetap dilacak)
+ml/artifacts/eta_lampung_local_*.joblib
+ml/artifacts/eta_previous_manifest.json
