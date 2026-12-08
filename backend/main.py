@@ -1,3 +1,4 @@
+from datetime import datetime, timezone
 import logging
 
 from trips_api import router as trips_router
@@ -6,7 +7,7 @@ from route_targets_api import router as route_targets_router
 from devices_api import router as devices_router
 from vehicles_api import router as vehicles_router
 from auth import router as auth_router
-from fastapi import Depends, FastAPI, HTTPException, Request
+from fastapi import Depends, FastAPI, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from sqlalchemy import text
@@ -16,11 +17,13 @@ from auth import require_roles
 from database import engine, settings
 from api_schemas import (
     DatabaseHealthResponse, ErrorResponse, ETAModelStatusResponse,
-    ETARetrainResponse, HealthResponse, PROTECTED_RESPONSES,
+    ETARetrainResponse, HealthResponse, LiveTelemetryStreamResponse,
+    PROTECTED_RESPONSES,
 )
 from backend_ui import register_backend_ui
 from eta_service import get_eta_registry
 from eta_trainer import retrain_from_completed_trips
+from trip_core import iso
 
 logger = logging.getLogger('pmtravel.api')
 
@@ -149,3 +152,76 @@ def eta_status(user=Depends(require_roles('operator', 'admin'))):
           summary="Jalankan kalibrasi/latihan ulang model ETA dari trip completed lokal")
 def eta_retrain(user=Depends(require_roles('admin'))):
     return retrain_from_completed_trips(trigger_trip_id="manual-admin")
+
+
+@app.get("/api/admin/telemetry/live", tags=["Devices"],
+         response_model=LiveTelemetryStreamResponse,
+         responses=PROTECTED_RESPONSES,
+         summary="Stream pesan telemetri MQTT terbaru untuk monitor admin (tanpa kredensial)")
+def admin_live_telemetry(limit: int = Query(default=20, ge=1, le=50),
+                         user=Depends(require_roles('admin'))):
+    now = datetime.now(timezone.utc)
+    with engine.connect() as conn:
+        device_rows = conn.execute(text('''
+            SELECT d.device_id, v.plate_number, d.is_active,
+                   latest.received_at AS last_seen_at,
+                   latest.observed_at AS last_observed_at,
+                   latest.gps_valid, latest.latitude, latest.longitude,
+                   latest.speed_kmh, latest.satellites, latest.hdop,
+                   active_trip.trip_id AS active_trip_id
+            FROM devices d
+            JOIN vehicles v ON v.id = d.vehicle_id
+            LEFT JOIN LATERAL (
+                SELECT p.received_at, p.observed_at, p.gps_valid,
+                       p.latitude, p.longitude, p.speed_kmh, p.satellites, p.hdop
+                FROM gps_positions p
+                WHERE p.device_id = d.device_id
+                ORDER BY p.received_at DESC, p.id DESC
+                LIMIT 1
+            ) latest ON TRUE
+            LEFT JOIN LATERAL (
+                SELECT t.trip_id
+                FROM trips t
+                WHERE t.vehicle_id = d.vehicle_id AND t.status = 'active'
+                ORDER BY t.started_at DESC NULLS LAST
+                LIMIT 1
+            ) active_trip ON TRUE
+            ORDER BY d.device_id ASC
+        ''')).mappings().all()
+
+        msg_rows = conn.execute(text('''
+            SELECT p.id, p.message_id, p.device_id, v.plate_number,
+                   p.boot_id, p.sequence_id, p.trip_id,
+                   p.observed_at, p.received_at, p.latitude, p.longitude,
+                   p.speed_kmh, p.gps_valid, p.satellites, p.hdop, p.raw_payload
+            FROM gps_positions p
+            LEFT JOIN devices d ON d.device_id = p.device_id
+            LEFT JOIN vehicles v ON v.id = d.vehicle_id
+            ORDER BY p.received_at DESC, p.id DESC
+            LIMIT :limit
+        '''), {'limit': limit}).mappings().all()
+
+    devices = []
+    for row in device_rows:
+        item = dict(row)
+        seen = item['last_seen_at']
+        age = max(0, int((now - seen).total_seconds())) if seen else None
+        item['last_seen_at'] = iso(seen)
+        item['last_observed_at'] = iso(item['last_observed_at'])
+        item['age_from_received_seconds'] = age
+        devices.append(item)
+
+    messages = []
+    for row in msg_rows:
+        msg = dict(row)
+        msg['observed_at'] = iso(msg['observed_at'])
+        msg['received_at'] = iso(msg['received_at'])
+        msg['raw_payload'] = msg['raw_payload'] if isinstance(msg['raw_payload'], dict) else {}
+        messages.append(msg)
+
+    return {
+        'server_time': iso(now),
+        'mqtt_broker_host': f"{settings.mqtt_host}:{settings.mqtt_port}",
+        'devices': devices,
+        'messages': messages,
+    }

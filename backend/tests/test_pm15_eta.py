@@ -8,14 +8,17 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from unittest.mock import patch
 
+from fastapi.testclient import TestClient
 import joblib
 import numpy as np
 from sklearn.ensemble import RandomForestRegressor
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+from auth import get_current_user
 from eta_service import ETARegistry, EXPECTED_FEATURES, predict_target_eta
 from eta_trainer import _sha256_file, retrain_from_completed_trips
+from main import app
 
 
 class ETAInferenceTests(unittest.TestCase):
@@ -159,6 +162,32 @@ class ETAInferenceTests(unittest.TestCase):
         self.assertEqual(out["model_version"], "lampung-local-rf-v2")
         self.assertTrue((self.art_dir / "eta_previous_manifest.json").exists())
         self.assertTrue((self.art_dir / "eta_lampung_local_v2.joblib").exists())
+
+
+class AdminLiveTelemetryUITests(unittest.TestCase):
+    def setUp(self):
+        self.client = TestClient(app)
+
+    def tearDown(self):
+        app.dependency_overrides.clear()
+
+    def test_portal_and_admin_telemetry_permissions(self):
+        portal = self.client.get("/")
+        self.assertEqual(portal.status_code, 200)
+        self.assertIn("Live Telemetry Stream (MQTT)", portal.text)
+
+        self.assertEqual(self.client.get("/api/admin/telemetry/live").status_code, 401)
+
+        app.dependency_overrides[get_current_user] = lambda: {"id": "00000000-0000-0000-0000-000000000001", "email": "op@pm.test", "role": "operator"}
+        self.assertEqual(self.client.get("/api/admin/telemetry/live").status_code, 403)
+
+        app.dependency_overrides[get_current_user] = lambda: {"id": "00000000-0000-0000-0000-000000000002", "email": "admin@pm.test", "role": "admin"}
+        resp = self.client.get("/api/admin/telemetry/live?limit=5")
+        self.assertEqual(resp.status_code, 200)
+        payload = resp.json()
+        self.assertIn("devices", payload)
+        self.assertIn("messages", payload)
+        self.assertIn("mqtt_broker_host", payload)
 
 
 if __name__ == "__main__":

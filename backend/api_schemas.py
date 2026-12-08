@@ -1,6 +1,6 @@
 """PM_10 request policy and explicit operator/passenger response contracts."""
 from datetime import datetime
-from typing import Literal
+from typing import Any, Literal
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -241,3 +241,45 @@ class GPSHistoryResponse(BaseModel):
     gps_valid: bool
     satellites: int | None
     hdop: float | None
+
+
+class AdminTelemetryMessage(BaseModel):
+    id: int
+    message_id: str
+    device_id: str
+    plate_number: str | None = None
+    boot_id: str
+    sequence_id: int
+    trip_id: str | None = None
+    observed_at: datetime | None = None
+    received_at: datetime
+    latitude: float | None = None
+    longitude: float | None = None
+    speed_kmh: float | None = None
+    gps_valid: bool
+    satellites: int | None = None
+    hdop: float | None = None
+    raw_payload: dict[str, Any]
+
+
+class AdminDeviceActivity(BaseModel):
+    device_id: str
+    plate_number: str
+    is_active: bool
+    last_seen_at: datetime | None = None
+    last_observed_at: datetime | None = None
+    age_from_received_seconds: int | None = None
+    gps_valid: bool | None = None
+    latitude: float | None = None
+    longitude: float | None = None
+    speed_kmh: float | None = None
+    satellites: int | None = None
+    hdop: float | None = None
+    active_trip_id: str | None = None
+
+
+class LiveTelemetryStreamResponse(BaseModel):
+    server_time: datetime
+    mqtt_broker_host: str
+    devices: list[AdminDeviceActivity]
+    messages: list[AdminTelemetryMessage]

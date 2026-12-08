@@ -7,7 +7,7 @@ from fastapi import FastAPI
 from fastapi.openapi.docs import get_redoc_html, get_swagger_ui_html
 from fastapi.responses import HTMLResponse, Response
 
-CSS_VERSION = "7"
+CSS_VERSION = "8"
 
 # ─── Favicon — ikon navigasi selaras dengan frontend PM-TRAVEL ───────────────
 BRAND_SVG = (
@@ -529,6 +529,74 @@ code,.mono{font-family:'JetBrains Mono',ui-monospace,monospace;}
 .swagger-ui section.models h4{color:var(--ink)!important;}
 
 /* ══════════════════════════════════════════════
+   LIVE MQTT TELEMETRY PANEL (ADMIN)
+   ══════════════════════════════════════════════ */
+.mqtt-panel { margin-bottom:22px; }
+.mqtt-head-actions { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
+.btn-sm {
+  padding:5px 11px; border-radius:7px; font-size:12px; font-weight:600;
+  border:1px solid var(--border2); background:var(--surface); color:var(--ink2);
+  cursor:pointer; transition:all .16s;
+}
+.btn-sm:hover { color:var(--lime); border-color:var(--forest-md); background:var(--lime-dim); }
+[data-theme="light"] .btn-sm:hover { color:var(--forest); border-color:var(--forest); background:rgba(24,62,50,.08); }
+.mqtt-login-box {
+  padding:20px; display:flex; flex-wrap:wrap; align-items:flex-end; gap:12px;
+}
+.mqtt-field { display:flex; flex-direction:column; gap:5px; min-width:210px; flex:1; }
+.mqtt-field label { font-size:11px; font-weight:600; color:var(--ink2); text-transform:uppercase; letter-spacing:.05em; }
+.mqtt-field input {
+  padding:9px 12px; border-radius:8px; border:1px solid var(--border2);
+  background:var(--bg); color:var(--ink); font-size:13px; outline:none;
+}
+.mqtt-field input:focus { border-color:var(--lime); }
+[data-theme="light"] .mqtt-field input:focus { border-color:var(--forest); }
+.mqtt-err {
+  width:100%; padding:9px 12px; border-radius:8px; font-size:12px;
+  background:var(--err-lt); color:var(--err); border:1px solid var(--err-bd);
+}
+.mqtt-body { padding:18px 20px; display:flex; flex-direction:column; gap:16px; }
+.mqtt-devices { display:grid; grid-template-columns:repeat(auto-fit,minmax(260px,1fr)); gap:12px; }
+.mqtt-dev-card {
+  background:var(--surface2); border:1px solid var(--border); border-radius:10px; padding:14px 16px;
+}
+.mqtt-dev-top { display:flex; align-items:center; justify-content:space-between; gap:8px; margin-bottom:10px; }
+.mqtt-dev-title { font-size:13.5px; font-weight:700; color:var(--ink); }
+.mqtt-dev-kv {
+  display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px 12px;
+  font-size:12px; color:var(--ink2);
+}
+.mqtt-dev-kv strong { display:block; color:var(--ink); font-family:'JetBrains Mono',monospace; font-size:11.5px; margin-top:2px; }
+.mqtt-table-wrap { overflow-x:auto; border:1px solid var(--border); border-radius:10px; }
+.mqtt-table { width:100%; border-collapse:collapse; font-size:12px; }
+.mqtt-table th {
+  text-align:left; padding:10px 12px; background:var(--surface2); color:var(--ink3);
+  font-size:10.5px; text-transform:uppercase; letter-spacing:.05em; border-bottom:1px solid var(--border);
+  white-space:nowrap;
+}
+.mqtt-table td {
+  padding:9px 12px; border-bottom:1px solid var(--border); color:var(--ink2);
+  font-family:'JetBrains Mono',monospace; font-size:11.5px; white-space:nowrap;
+}
+.mqtt-table tbody tr { cursor:pointer; transition:background .12s; }
+.mqtt-table tbody tr:hover td, .mqtt-table tbody tr.is-selected td { background:var(--lime-dim); color:var(--ink); }
+[data-theme="light"] .mqtt-table tbody tr:hover td,
+[data-theme="light"] .mqtt-table tbody tr.is-selected td { background:rgba(24,62,50,.06); color:var(--ink); }
+.mqtt-table tbody tr:last-child td { border-bottom:none; }
+.mqtt-json-wrap {
+  background:var(--bg-alt); border:1px solid var(--border); border-radius:10px; padding:12px 14px;
+}
+.mqtt-json-head {
+  display:flex; align-items:center; justify-content:space-between; gap:8px;
+  font-size:11.5px; color:var(--ink2); margin-bottom:8px;
+}
+.mqtt-json-pre {
+  margin:0; font-family:'JetBrains Mono',monospace; font-size:11.5px; line-height:1.55;
+  color:var(--lime); overflow-x:auto; white-space:pre-wrap; word-break:break-word;
+}
+[data-theme="light"] .mqtt-json-pre { color:var(--forest); }
+
+/* ══════════════════════════════════════════════
    RESPONSIVE
    ══════════════════════════════════════════════ */
 @media(max-width:900px){
@@ -758,6 +826,64 @@ def _portal_html(title: str, version: str, tags: list[dict]) -> str:
         </div>
       </div>
 
+      <!-- Live MQTT Monitor (Admin Only) -->
+      <section class="panel mqtt-panel reveal" aria-label="Live Telemetry Stream MQTT">
+        <div class="panel-head">
+          <div>
+            <h2>Live Telemetry Stream (MQTT)</h2>
+            <span id="mqtt-subtitle">Pantau paket GPS &amp; payload mentah perangkat langsung di portal backend</span>
+          </div>
+          <div class="mqtt-head-actions">
+            <span id="mqtt-conn-pill" class="pill pill-warn">Login Admin</span>
+            <button id="mqtt-pause-btn" type="button" class="btn-sm" style="display:none">Jeda</button>
+            <button id="mqtt-refresh-btn" type="button" class="btn-sm" style="display:none">Muat Ulang</button>
+            <button id="mqtt-logout-btn" type="button" class="btn-sm" style="display:none">Keluar Admin</button>
+          </div>
+        </div>
+
+        <form id="mqtt-login-form" class="mqtt-login-box">
+          <div class="mqtt-field">
+            <label for="mqtt-admin-email">Email Administrator</label>
+            <input id="mqtt-admin-email" type="email" placeholder="admin@pmtravel.com" required />
+          </div>
+          <div class="mqtt-field">
+            <label for="mqtt-admin-pass">Kata Sandi</label>
+            <input id="mqtt-admin-pass" type="password" placeholder="Masukkan kata sandi admin" required />
+          </div>
+          <button type="submit" class="btn btn-primary">Buka Monitor Live MQTT</button>
+          <div id="mqtt-login-err" class="mqtt-err" style="display:none"></div>
+        </form>
+
+        <div id="mqtt-stream-body" class="mqtt-body" style="display:none">
+          <div id="mqtt-devices-grid" class="mqtt-devices"></div>
+          <div class="mqtt-table-wrap">
+            <table class="mqtt-table">
+              <thead>
+                <tr>
+                  <th>Terima (WIB)</th>
+                  <th>Observed GPS (WIB)</th>
+                  <th>Device</th>
+                  <th>Boot / Seq</th>
+                  <th>Koordinat</th>
+                  <th>Speed</th>
+                  <th>Sat / HDOP</th>
+                  <th>Trip</th>
+                  <th>Status</th>
+                </tr>
+              </thead>
+              <tbody id="mqtt-msg-rows"></tbody>
+            </table>
+          </div>
+          <div class="mqtt-json-wrap">
+            <div class="mqtt-json-head">
+              <span>Payload JSON Mentah MQTT (<code id="mqtt-json-msg-id" class="mono">—</code>)</span>
+              <span id="mqtt-broker-info" class="mono">Broker: —</span>
+            </div>
+            <pre id="mqtt-json-pre" class="mqtt-json-pre">Menunggu data telemetri...</pre>
+          </div>
+        </div>
+      </section>
+
       <!-- Main grid -->
       <div class="main-grid">
 
@@ -785,9 +911,10 @@ def _portal_html(title: str, version: str, tags: list[dict]) -> str:
       <!-- Footer note -->
       <div class="info-note reveal" style="transition-delay:.16s">
         <strong>Catatan Admin:</strong>
-        Waktu selalu UTC. Jarak GPS adalah garis lurus dalam <strong>meter</strong>.
-        ETA bernilai <code class="mono">unavailable</code> sampai integrasi PM-15 tersedia.
-        Kelola armada & perangkat via Swagger di <code class="mono">/docs</code>.
+        Waktu exchange API berzona UTC (tabel monitor di atas dikonversi ke <strong>WIB</strong>).
+        Jarak GPS adalah garis lurus dalam <strong>meter</strong>.
+        ETA menggunakan model ML (<code class="mono">PM_14/PM_15</code>) dengan guardrail &amp; fallback koridor Lampung.
+        Data live GPS mentah hanya terbuka setelah autentikasi akun <strong>admin</strong>.
       </div>
     </main>
 
@@ -847,6 +974,221 @@ def _portal_html(title: str, version: str, tags: list[dict]) -> str:
           dbPill.textContent = 'Offline';
           dbName.textContent = 'Unavailable';
           dbSub.textContent  = 'Periksa /health/db';
+        }}
+      }})();
+
+      /* ── Live MQTT Monitor (Admin) ── */
+      (function initMqttMonitor(){{
+        var TOKEN_KEY = 'pmtravel-admin-jwt';
+        var form = document.getElementById('mqtt-login-form');
+        var errBox = document.getElementById('mqtt-login-err');
+        var bodyBox = document.getElementById('mqtt-stream-body');
+        var devGrid = document.getElementById('mqtt-devices-grid');
+        var tbody = document.getElementById('mqtt-msg-rows');
+        var jsonPre = document.getElementById('mqtt-json-pre');
+        var jsonMsgId = document.getElementById('mqtt-json-msg-id');
+        var brokerInfo = document.getElementById('mqtt-broker-info');
+        var connPill = document.getElementById('mqtt-conn-pill');
+        var subTitle = document.getElementById('mqtt-subtitle');
+        var pauseBtn = document.getElementById('mqtt-pause-btn');
+        var refreshBtn = document.getElementById('mqtt-refresh-btn');
+        var logoutBtn = document.getElementById('mqtt-logout-btn');
+
+        var paused = false;
+        var selectedMsgId = null;
+        var pollTimer = null;
+
+        function esc(v){{
+          return String(v == null ? '' : v)
+            .replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;')
+            .replace(/"/g,'&quot;').replace(/'/g,'&#39;');
+        }}
+        function fmtWIB(isoStr){{
+          if(!isoStr) return '—';
+          var d = new Date(isoStr);
+          if(isNaN(d.getTime())) return '—';
+          return d.toLocaleTimeString('id-ID', {{ timeZone:'Asia/Jakarta', hour12:false }}) + ' (' +
+                 d.toLocaleDateString('id-ID', {{ timeZone:'Asia/Jakarta', day:'2-digit', month:'2-digit' }}) + ')';
+        }}
+        function setAuthedUI(authed){{
+          form.style.display = authed ? 'none' : 'flex';
+          bodyBox.style.display = authed ? 'flex' : 'none';
+          pauseBtn.style.display = authed ? 'inline-block' : 'none';
+          refreshBtn.style.display = authed ? 'inline-block' : 'none';
+          logoutBtn.style.display = authed ? 'inline-block' : 'none';
+          if(!authed){{
+            connPill.className = 'pill pill-warn';
+            connPill.textContent = 'Login Admin';
+            subTitle.textContent = 'Pantau paket GPS & payload mentah perangkat langsung di portal backend';
+          }}
+        }}
+        function showError(msg){{
+          errBox.textContent = msg;
+          errBox.style.display = msg ? 'block' : 'none';
+        }}
+        function stopPolling(){{
+          if(pollTimer){{ clearInterval(pollTimer); pollTimer = null; }}
+        }}
+
+        async function fetchStream(){{
+          if(paused) return;
+          var token = sessionStorage.getItem(TOKEN_KEY);
+          if(!token) return;
+          try {{
+            var res = await fetch('/api/admin/telemetry/live?limit=20', {{
+              headers: {{ 'Authorization': 'Bearer ' + token }}
+            }});
+            if(res.status === 401 || res.status === 403){{
+              sessionStorage.removeItem(TOKEN_KEY);
+              stopPolling();
+              setAuthedUI(false);
+              showError(res.status === 403
+                ? 'Akses ditolak: gunakan akun role admin untuk melihat log MQTT mentah.'
+                : 'Sesi admin berakhir. Silakan login kembali.');
+              return;
+            }}
+            var data = await res.json();
+            if(!res.ok) throw new Error(data.detail || 'Gagal memuat stream');
+
+            var etaInfo = null;
+            try {{
+              var rEta = await fetch('/api/eta/status', {{ headers: {{ 'Authorization': 'Bearer ' + token }} }});
+              if(rEta.ok) etaInfo = await rEta.json();
+            }} catch(_){{}}
+
+            brokerInfo.textContent = 'Broker: ' + (data.mqtt_broker_host || '—');
+            var latestAge = (data.devices && data.devices.length) ? data.devices[0].age_from_received_seconds : null;
+            if(latestAge !== null && latestAge <= 25){{
+              connPill.className = 'pill pill-ok';
+              connPill.textContent = 'Live · ' + latestAge + ' dtk lalu';
+            }} else if(latestAge !== null){{
+              connPill.className = 'pill pill-warn';
+              connPill.textContent = 'Terakhir ' + latestAge + ' dtk lalu';
+            }} else {{
+              connPill.className = 'pill pill-err';
+              connPill.textContent = 'Belum ada data';
+            }}
+            subTitle.textContent = 'Auto-refresh tiap 2 detik · Model ETA: ' + (etaInfo && etaInfo.model_version ? etaInfo.model_version : '—');
+
+            devGrid.innerHTML = (data.devices || []).map(function(dev){{
+              var coord = (dev.latitude != null && dev.longitude != null)
+                ? Number(dev.latitude).toFixed(6) + ', ' + Number(dev.longitude).toFixed(6)
+                : 'Belum fix';
+              var badge = dev.age_from_received_seconds != null && dev.age_from_received_seconds <= 25
+                ? '<span class="pill pill-ok">Online</span>'
+                : '<span class="pill pill-warn">Idle</span>';
+              return '<div class="mqtt-dev-card">' +
+                '<div class="mqtt-dev-top">' +
+                  '<div class="mqtt-dev-title">' + esc(dev.device_id) + ' · ' + esc(dev.plate_number) + '</div>' +
+                  badge +
+                '</div>' +
+                '<div class="mqtt-dev-kv">' +
+                  '<div>Koordinat<strong>' + esc(coord) + '</strong></div>' +
+                  '<div>Kecepatan<strong>' + (dev.speed_kmh != null ? Number(dev.speed_kmh).toFixed(2) + ' km/jam' : '—') + '</strong></div>' +
+                  '<div>Satelit / HDOP<strong>' + esc(dev.satellites ?? '—') + ' sat · ' + esc(dev.hdop ?? '—') + '</strong></div>' +
+                  '<div>Trip Aktif<strong>' + esc(dev.active_trip_id || 'Belum ada trip') + '</strong></div>' +
+                '</div>' +
+              '</div>';
+            }}).join('') || '<div class="mqtt-dev-card">Belum ada perangkat terdaftar.</div>';
+
+            var msgs = data.messages || [];
+            if(msgs.length && (!selectedMsgId || !msgs.some(function(m){{ return m.message_id === selectedMsgId; }}))){{
+              selectedMsgId = msgs[0].message_id;
+            }}
+            tbody.innerHTML = msgs.map(function(m){{
+              var isSel = m.message_id === selectedMsgId;
+              var coord = (m.latitude != null && m.longitude != null)
+                ? Number(m.latitude).toFixed(5) + ', ' + Number(m.longitude).toFixed(5) : 'null';
+              var st = m.gps_valid
+                ? '<span class="pill pill-ok">Valid</span>'
+                : '<span class="pill pill-warn">No Fix</span>';
+              return '<tr data-msgid="' + esc(m.message_id) + '" class="' + (isSel ? 'is-selected' : '') + '">' +
+                '<td>' + esc(fmtWIB(m.received_at)) + '</td>' +
+                '<td>' + esc(fmtWIB(m.observed_at)) + '</td>' +
+                '<td>' + esc(m.device_id) + '</td>' +
+                '<td>' + esc(String(m.boot_id).slice(-8)) + ' #' + esc(m.sequence_id) + '</td>' +
+                '<td>' + esc(coord) + '</td>' +
+                '<td>' + (m.speed_kmh != null ? Number(m.speed_kmh).toFixed(1) + ' km/j' : '—') + '</td>' +
+                '<td>' + esc(m.satellites ?? '—') + ' / ' + esc(m.hdop ?? '—') + '</td>' +
+                '<td>' + esc(m.trip_id || '—') + '</td>' +
+                '<td>' + st + '</td>' +
+              '</tr>';
+            }}).join('') || '<tr><td colspan="9" style="text-align:center;padding:18px;">Belum ada pesan telemetri masuk.</td></tr>';
+
+            var rowsEl = tbody.querySelectorAll('tr[data-msgid]');
+            rowsEl.forEach(function(tr){{
+              tr.addEventListener('click', function(){{
+                selectedMsgId = tr.getAttribute('data-msgid');
+                var picked = msgs.find(function(x){{ return x.message_id === selectedMsgId; }});
+                if(picked){{
+                  jsonMsgId.textContent = picked.message_id;
+                  jsonPre.textContent = JSON.stringify(picked.raw_payload, null, 2);
+                }}
+                rowsEl.forEach(function(r){{ r.classList.toggle('is-selected', r === tr); }});
+              }});
+            }});
+
+            var activeMsg = msgs.find(function(x){{ return x.message_id === selectedMsgId; }}) || msgs[0];
+            if(activeMsg){{
+              jsonMsgId.textContent = activeMsg.message_id;
+              jsonPre.textContent = JSON.stringify(activeMsg.raw_payload, null, 2);
+            }}
+          }} catch(err) {{
+            connPill.className = 'pill pill-err';
+            connPill.textContent = 'Error';
+          }}
+        }}
+
+        function startPolling(){{
+          stopPolling();
+          fetchStream();
+          pollTimer = setInterval(fetchStream, 2000);
+        }}
+
+        form.addEventListener('submit', async function(e){{
+          e.preventDefault();
+          showError('');
+          var email = document.getElementById('mqtt-admin-email').value.trim();
+          var password = document.getElementById('mqtt-admin-pass').value;
+          try {{
+            var resp = await fetch('/api/auth/login', {{
+              method: 'POST',
+              headers: {{ 'Content-Type': 'application/json' }},
+              body: JSON.stringify({{ email: email, password: password }})
+            }});
+            var body = await resp.json();
+            if(!resp.ok) throw new Error(body.detail || 'Login gagal');
+            sessionStorage.setItem(TOKEN_KEY, body.access_token);
+            setAuthedUI(true);
+            startPolling();
+          }} catch(err) {{
+            showError(err.message || 'Gagal login');
+          }}
+        }});
+
+        pauseBtn.addEventListener('click', function(){{
+          paused = !paused;
+          pauseBtn.textContent = paused ? 'Lanjutkan' : 'Jeda';
+          if(!paused) fetchStream();
+        }});
+        refreshBtn.addEventListener('click', function(){{
+          var wasPaused = paused;
+          paused = false;
+          fetchStream().finally(function(){{ paused = wasPaused; }});
+        }});
+        logoutBtn.addEventListener('click', function(){{
+          sessionStorage.removeItem(TOKEN_KEY);
+          stopPolling();
+          paused = false;
+          pauseBtn.textContent = 'Jeda';
+          setAuthedUI(false);
+        }});
+
+        if(sessionStorage.getItem(TOKEN_KEY)){{
+          setAuthedUI(true);
+          startPolling();
+        }} else {{
+          setAuthedUI(false);
         }}
       }})();
 
