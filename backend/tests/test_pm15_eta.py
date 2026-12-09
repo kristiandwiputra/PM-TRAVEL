@@ -176,6 +176,14 @@ class AdminLiveTelemetryUITests(unittest.TestCase):
         self.assertEqual(portal.status_code, 200)
         self.assertIn("Live Telemetry Stream (MQTT)", portal.text)
 
+        with patch.dict("os.environ", {"PMTRAVEL_PORTAL_BASE": "/backend"}):
+            backend_portal = self.client.get("/backend")
+            self.assertEqual(backend_portal.status_code, 200)
+            self.assertIn('href="/backend"', backend_portal.text)
+            docs_page = self.client.get("/docs")
+            self.assertEqual(docs_page.status_code, 200)
+            self.assertIn('href="/backend"', docs_page.text)
+
         self.assertEqual(self.client.get("/api/admin/telemetry/live").status_code, 401)
 
         app.dependency_overrides[get_current_user] = lambda: {"id": "00000000-0000-0000-0000-000000000001", "email": "op@pm.test", "role": "operator"}

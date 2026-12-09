@@ -1,5 +1,6 @@
-"""Antarmuka web backend PM-TRAVEL — Admin Portal dengan dark/light theme, motion, warna selaras frontend."""
+"""Antarmuka web backend NEXUS — Admin Portal dengan dark/light theme, motion, warna selaras frontend."""
 
+import os
 from html import escape
 from urllib.parse import quote
 
@@ -7,7 +8,13 @@ from fastapi import FastAPI
 from fastapi.openapi.docs import get_redoc_html, get_swagger_ui_html
 from fastapi.responses import HTMLResponse, Response
 
-CSS_VERSION = "8"
+CSS_VERSION = "9"
+
+
+def _portal_home() -> str:
+    """Return the Overview/portal URL path (e.g. '/backend' behind Nginx, '/' locally)."""
+    base = (os.environ.get("PMTRAVEL_PORTAL_BASE") or "").strip().rstrip("/")
+    return base if base else "/"
 
 # ─── Favicon — ikon navigasi selaras dengan frontend PM-TRAVEL ───────────────
 BRAND_SVG = (
@@ -110,14 +117,26 @@ BACKEND_UI_CSS = r"""
 *{box-sizing:border-box;margin:0;padding:0;}
 html,body{
   min-height:100vh;
+  min-height:100dvh;
   background:var(--bg);
   color:var(--ink);
   font-family:'DM Sans',-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;
   font-size:14px;
   -webkit-font-smoothing:antialiased;
+  -webkit-tap-highlight-color:transparent;
+  -webkit-text-size-adjust:100%;
+  overscroll-behavior-x:none;
   transition:background .35s,color .35s;
 }
-a{color:inherit;text-decoration:none;}
+a{color:inherit;text-decoration:none;touch-action:manipulation;}
+button,[role="button"],.btn,.btn-sm,.theme-btn,.topbar-nav a,.mod-link,.ql-item{
+  touch-action:manipulation;
+  user-select:none;
+  -webkit-user-select:none;
+}
+@media(pointer:coarse){
+  input,select,textarea{font-size:16px!important;}
+}
 code,.mono{font-family:'JetBrains Mono',ui-monospace,monospace;}
 
 /* ══════════════════════════════════════════════
@@ -156,7 +175,7 @@ code,.mono{font-family:'JetBrains Mono',ui-monospace,monospace;}
    ══════════════════════════════════════════════ */
 .topbar {
   position: sticky; top:0; z-index:999;
-  height: 56px; padding: 0 28px;
+  min-height: 56px; padding: env(safe-area-inset-top, 0px) max(24px, env(safe-area-inset-right, 0px)) 0 max(24px, env(safe-area-inset-left, 0px));
   display: flex; align-items: center; justify-content: space-between; gap:12px;
   background: rgba(13,26,20,.88);
   backdrop-filter: blur(14px); -webkit-backdrop-filter:blur(14px);
@@ -175,7 +194,7 @@ code,.mono{font-family:'JetBrains Mono',ui-monospace,monospace;}
   display:grid; place-items:center; color:var(--lime); flex:none;
   transition: transform .2s, box-shadow .2s;
 }
-.topbar-logo:hover { transform:scale(1.08); box-shadow: var(--shadow-sm); }
+.topbar-logo:active { transform:scale(.95); }
 .topbar-logo svg { width:17px; height:17px; }
 .topbar-name { font-size:14.5px; font-weight:700; letter-spacing:-.025em; color:var(--ink); }
 .topbar-tag {
@@ -189,11 +208,13 @@ code,.mono{font-family:'JetBrains Mono',ui-monospace,monospace;}
   color:var(--forest);
 }
 
-.topbar-right { display:flex; align-items:center; gap:6px; }
-.topbar-nav { display:flex; gap:2px; }
+.topbar-right { display:flex; align-items:center; gap:6px; min-width:0; }
+.topbar-nav { display:flex; gap:4px; overflow-x:auto; -webkit-overflow-scrolling:touch; scrollbar-width:none; }
+.topbar-nav::-webkit-scrollbar { display:none; }
 .topbar-nav a {
-  padding: 5px 11px; border-radius:7px; border:1px solid transparent;
+  padding: 6px 11px; border-radius:7px; border:1px solid transparent;
   color: var(--ink2); font-size:13px; font-weight:500;
+  white-space:nowrap; flex:none;
   transition: color .15s, background .15s, border-color .15s;
   position:relative; overflow:hidden;
 }
@@ -202,8 +223,7 @@ code,.mono{font-family:'JetBrains Mono',ui-monospace,monospace;}
   background:radial-gradient(circle at center, rgba(216,238,155,.12), transparent 70%);
   transition:opacity .2s;
 }
-.topbar-nav a:hover { color:var(--ink); background:var(--surface2); }
-.topbar-nav a:hover::after { opacity:1; }
+.topbar-nav a:active { transform:scale(.97); background:var(--surface2); }
 .topbar-nav a.active {
   color:var(--ink); background:var(--lime-dim); border-color:rgba(216,238,155,.28);
 }
@@ -219,13 +239,13 @@ code,.mono{font-family:'JetBrains Mono',ui-monospace,monospace;}
   color:var(--ink2); transition:all .2s;
   user-select:none;
 }
-.theme-btn:hover { color:var(--ink); background:var(--surface3); transform:rotate(20deg); }
+.theme-btn:active { transform:scale(.93); background:var(--surface3); }
 .theme-btn svg { width:16px; height:16px; }
 
 /* ══════════════════════════════════════════════
    PAGE WRAPPER
    ══════════════════════════════════════════════ */
-.wrap { max-width:1100px; margin:0 auto; padding:36px 24px 72px; }
+.wrap { max-width:1100px; width:100%; min-width:0; margin:0 auto; padding:36px max(24px, env(safe-area-inset-right, 0px)) calc(72px + env(safe-area-inset-bottom, 0px)) max(24px, env(safe-area-inset-left, 0px)); }
 
 /* ══════════════════════════════════════════════
    PAGE HEADER
@@ -270,7 +290,6 @@ code,.mono{font-family:'JetBrains Mono',ui-monospace,monospace;}
   background:linear-gradient(to bottom,rgba(255,255,255,.1),transparent);
   transition:opacity .18s;
 }
-.btn:hover::before { opacity:1; }
 .btn:active { transform:translateY(1px) scale(.98); }
 
 .btn-primary {
@@ -278,17 +297,8 @@ code,.mono{font-family:'JetBrains Mono',ui-monospace,monospace;}
   color: var(--lime);
   box-shadow: 0 2px 10px rgba(24,62,50,.35);
 }
-.btn-primary:hover {
-  background: var(--forest-md);
-  box-shadow: 0 4px 18px rgba(24,62,50,.5);
-  transform: translateY(-1px);
-}
 .btn-ghost {
   background:var(--surface2); border-color:var(--border2); color:var(--ink);
-}
-.btn-ghost:hover {
-  background:var(--surface3); border-color:var(--border2);
-  transform:translateY(-1px);
 }
 
 /* ══════════════════════════════════════════════
@@ -311,12 +321,6 @@ code,.mono{font-family:'JetBrains Mono',ui-monospace,monospace;}
   background:linear-gradient(90deg,var(--forest-md),var(--lime));
   opacity:0; transition:opacity .2s;
 }
-.status-card:hover {
-  border-color:var(--border2);
-  box-shadow: var(--shadow-md);
-  transform: translateY(-2px);
-}
-.status-card:hover::before { opacity:1; }
 
 .sc-label {
   font-size:11px; font-weight:600; text-transform:uppercase; letter-spacing:.06em;
@@ -386,8 +390,6 @@ code,.mono{font-family:'JetBrains Mono',ui-monospace,monospace;}
   transition:background .15s;
 }
 .mod-table tr:last-child { border-bottom:none; }
-.mod-table tr:hover td { background:rgba(216,238,155,.04); }
-[data-theme="light"] .mod-table tr:hover td { background:rgba(24,62,50,.04); }
 .mod-table td { padding:14px 20px; vertical-align:middle; }
 .mod-name { font-size:13.5px; font-weight:600; color:var(--ink); }
 .mod-desc { font-size:12px; color:var(--ink2); margin-top:3px; line-height:1.45; }
@@ -398,19 +400,12 @@ code,.mono{font-family:'JetBrains Mono',ui-monospace,monospace;}
 [data-theme="light"] .mod-path { color:var(--forest-md); }
 .mod-link {
   display:inline-flex; align-items:center; gap:5px;
-  padding:5px 11px; border-radius:7px; border:1px solid var(--border2);
+  padding:6px 12px; min-height:34px; border-radius:7px; border:1px solid var(--border2);
   font-size:12px; font-weight:500; color:var(--ink2);
   transition: all .18s cubic-bezier(.22,.68,0,1.2);
   white-space:nowrap;
 }
-.mod-link:hover {
-  color:var(--lime); border-color:var(--forest-md);
-  background:var(--lime-dim); transform:translateX(3px);
-}
-[data-theme="light"] .mod-link:hover {
-  color:var(--forest); border-color:var(--forest);
-  background:rgba(24,62,50,.07); transform:translateX(3px);
-}
+.mod-link:active { transform:scale(.97); background:var(--lime-dim); }
 .mod-link svg { width:12px; height:12px; flex:none; }
 
 /* ══════════════════════════════════════════════
@@ -423,8 +418,8 @@ code,.mono{font-family:'JetBrains Mono',ui-monospace,monospace;}
   transition:background .15s, padding-left .18s;
   cursor:pointer;
 }
+.ql-item:active { background:var(--surface2); }
 .ql-item:last-child { border-bottom:none; }
-.ql-item:hover { background:var(--surface2); padding-left:22px; }
 .ql-label { font-size:13px; font-weight:500; color:var(--ink); }
 .ql-sub   { font-size:11px; color:var(--ink2); margin-top:2px; }
 .ql-badge {
@@ -433,14 +428,6 @@ code,.mono{font-family:'JetBrains Mono',ui-monospace,monospace;}
   background:var(--surface2); border:1px solid var(--border2);
   color:var(--ink2); white-space:nowrap; flex:none;
   transition:background .15s;
-}
-.ql-item:hover .ql-badge {
-  background:var(--lime-dim); border-color:rgba(216,238,155,.3);
-  color:var(--lime);
-}
-[data-theme="light"] .ql-item:hover .ql-badge {
-  background:rgba(24,62,50,.08); border-color:var(--forest-md);
-  color:var(--forest);
 }
 
 /* ══════════════════════════════════════════════
@@ -534,18 +521,18 @@ code,.mono{font-family:'JetBrains Mono',ui-monospace,monospace;}
 .mqtt-panel { margin-bottom:22px; }
 .mqtt-head-actions { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
 .btn-sm {
-  padding:5px 11px; border-radius:7px; font-size:12px; font-weight:600;
+  padding:7px 12px; min-height:34px; border-radius:7px; font-size:12px; font-weight:600;
   border:1px solid var(--border2); background:var(--surface); color:var(--ink2);
-  cursor:pointer; transition:all .16s;
+  cursor:pointer; transition:all .16s; white-space:nowrap;
 }
-.btn-sm:hover { color:var(--lime); border-color:var(--forest-md); background:var(--lime-dim); }
-[data-theme="light"] .btn-sm:hover { color:var(--forest); border-color:var(--forest); background:rgba(24,62,50,.08); }
+.btn-sm:active { transform:scale(.96); opacity:.9; }
 .mqtt-login-box {
   padding:20px; display:flex; flex-wrap:wrap; align-items:flex-end; gap:12px;
 }
-.mqtt-field { display:flex; flex-direction:column; gap:5px; min-width:210px; flex:1; }
+.mqtt-field { display:flex; flex-direction:column; gap:5px; min-width:0; flex:1 1 210px; }
 .mqtt-field label { font-size:11px; font-weight:600; color:var(--ink2); text-transform:uppercase; letter-spacing:.05em; }
 .mqtt-field input {
+  width:100%; min-width:0; min-height:42px;
   padding:9px 12px; border-radius:8px; border:1px solid var(--border2);
   background:var(--bg); color:var(--ink); font-size:13px; outline:none;
 }
@@ -555,8 +542,8 @@ code,.mono{font-family:'JetBrains Mono',ui-monospace,monospace;}
   width:100%; padding:9px 12px; border-radius:8px; font-size:12px;
   background:var(--err-lt); color:var(--err); border:1px solid var(--err-bd);
 }
-.mqtt-body { padding:18px 20px; display:flex; flex-direction:column; gap:16px; }
-.mqtt-devices { display:grid; grid-template-columns:repeat(auto-fit,minmax(260px,1fr)); gap:12px; }
+.mqtt-body { padding:18px 20px; display:flex; flex-direction:column; gap:16px; min-width:0; }
+.mqtt-devices { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(260px,100%),1fr)); gap:12px; }
 .mqtt-dev-card {
   background:var(--surface2); border:1px solid var(--border); border-radius:10px; padding:14px 16px;
 }
@@ -567,7 +554,7 @@ code,.mono{font-family:'JetBrains Mono',ui-monospace,monospace;}
   font-size:12px; color:var(--ink2);
 }
 .mqtt-dev-kv strong { display:block; color:var(--ink); font-family:'JetBrains Mono',monospace; font-size:11.5px; margin-top:2px; }
-.mqtt-table-wrap { overflow-x:auto; border:1px solid var(--border); border-radius:10px; }
+.mqtt-table-wrap { width:100%; max-width:100%; overflow-x:auto; -webkit-overflow-scrolling:touch; overscroll-behavior-x:contain; border:1px solid var(--border); border-radius:10px; }
 .mqtt-table { width:100%; border-collapse:collapse; font-size:12px; }
 .mqtt-table th {
   text-align:left; padding:10px 12px; background:var(--surface2); color:var(--ink3);
@@ -579,8 +566,7 @@ code,.mono{font-family:'JetBrains Mono',ui-monospace,monospace;}
   font-family:'JetBrains Mono',monospace; font-size:11.5px; white-space:nowrap;
 }
 .mqtt-table tbody tr { cursor:pointer; transition:background .12s; }
-.mqtt-table tbody tr:hover td, .mqtt-table tbody tr.is-selected td { background:var(--lime-dim); color:var(--ink); }
-[data-theme="light"] .mqtt-table tbody tr:hover td,
+.mqtt-table tbody tr.is-selected td { background:var(--lime-dim); color:var(--ink); }
 [data-theme="light"] .mqtt-table tbody tr.is-selected td { background:rgba(24,62,50,.06); color:var(--ink); }
 .mqtt-table tbody tr:last-child td { border-bottom:none; }
 .mqtt-json-wrap {
@@ -599,15 +585,61 @@ code,.mono{font-family:'JetBrains Mono',ui-monospace,monospace;}
 /* ══════════════════════════════════════════════
    RESPONSIVE
    ══════════════════════════════════════════════ */
+@media(hover:hover) and (pointer:fine){
+  .topbar-logo:hover{transform:scale(1.08);box-shadow:var(--shadow-sm);}
+  .topbar-nav a:hover{color:var(--ink);background:var(--surface2);}
+  .topbar-nav a:hover::after{opacity:1;}
+  .theme-btn:hover{color:var(--ink);background:var(--surface3);transform:rotate(20deg);}
+  .btn:hover::before{opacity:1;}
+  .btn-primary:hover{background:var(--forest-md);box-shadow:0 4px 18px rgba(24,62,50,.5);transform:translateY(-1px);}
+  .btn-ghost:hover{background:var(--surface3);border-color:var(--border2);transform:translateY(-1px);}
+  .status-card:hover{border-color:var(--border2);box-shadow:var(--shadow-md);transform:translateY(-2px);}
+  .status-card:hover::before{opacity:1;}
+  .mod-table tr:hover td{background:rgba(216,238,155,.04);}
+  [data-theme="light"] .mod-table tr:hover td{background:rgba(24,62,50,.04);}
+  .mod-link:hover{color:var(--lime);border-color:var(--forest-md);background:var(--lime-dim);transform:translateX(3px);}
+  [data-theme="light"] .mod-link:hover{color:var(--forest);border-color:var(--forest);background:rgba(24,62,50,.07);transform:translateX(3px);}
+  .ql-item:hover{background:var(--surface2);padding-left:22px;}
+  .ql-item:hover .ql-badge{background:var(--lime-dim);border-color:rgba(216,238,155,.3);color:var(--lime);}
+  [data-theme="light"] .ql-item:hover .ql-badge{background:rgba(24,62,50,.08);border-color:var(--forest-md);color:var(--forest);}
+  .btn-sm:hover{color:var(--lime);border-color:var(--forest-md);background:var(--lime-dim);}
+  [data-theme="light"] .btn-sm:hover{color:var(--forest);border-color:var(--forest);background:rgba(24,62,50,.08);}
+  .mqtt-table tbody tr:hover td{background:var(--lime-dim);color:var(--ink);}
+  [data-theme="light"] .mqtt-table tbody tr:hover td{background:rgba(24,62,50,.06);color:var(--ink);}
+}
+
 @media(max-width:900px){
-  .status-grid{grid-template-columns:repeat(2,1fr);}
+  .status-grid{grid-template-columns:repeat(2,minmax(0,1fr));}
   .main-grid{grid-template-columns:1fr;}
 }
-@media(max-width:560px){
-  .topbar{height:auto;padding:10px 16px;flex-wrap:wrap;}
-  .status-grid{grid-template-columns:1fr;}
-  .wrap{padding:22px 14px 52px;}
+@media(max-width:680px){
+  .topbar{height:auto;padding:calc(10px + env(safe-area-inset-top,0px)) max(14px,env(safe-area-inset-right,0px)) 10px max(14px,env(safe-area-inset-left,0px));flex-wrap:wrap;gap:8px;}
+  .topbar-brand{width:100%;justify-content:space-between;}
+  .topbar-right{width:100%;justify-content:space-between;}
+  .topbar-nav{flex:1;}
+  .wrap{padding:22px max(14px,env(safe-area-inset-right,0px)) calc(48px + env(safe-area-inset-bottom,0px)) max(14px,env(safe-area-inset-left,0px));}
   .page-head h1{font-size:22px;}
+  .panel-head{padding:13px 15px;flex-wrap:wrap;gap:8px;}
+  .mqtt-login-box{padding:15px;flex-direction:column;align-items:stretch;}
+  .mqtt-field{flex:1 1 auto;width:100%;}
+  .mqtt-login-box .btn{width:100%;justify-content:center;min-height:44px;}
+  .mqtt-body{padding:14px;}
+  .mqtt-json-head{flex-wrap:wrap;}
+  .mod-table,.mod-table tbody{display:block;width:100%;}
+  .mod-table tr{display:grid;grid-template-columns:1fr auto;gap:8px 10px;padding:13px 15px;align-items:center;}
+  .mod-table td{display:block;padding:0;min-width:0;}
+  .mod-table td:first-child{grid-column:1 / -1;}
+  .mod-table td:last-child{text-align:right!important;}
+  .swagger-ui .wrapper{padding:0 12px!important;}
+  .swagger-ui .info{padding:16px!important;margin:14px 0!important;}
+  .swagger-ui .scheme-container{padding:12px 14px!important;}
+  .swagger-ui .opblock .opblock-summary{flex-wrap:wrap;gap:6px;}
+}
+@media(max-width:460px){
+  .status-grid{grid-template-columns:1fr;}
+  .topbar-tag{display:none;}
+  .page-actions .btn{flex:1 1 auto;justify-content:center;min-height:42px;}
+  .ql-item{padding:12px 14px;}
 }
 """
 
@@ -646,8 +678,9 @@ _ICO_ARR = (
 
 
 def _topbar(active: str) -> str:
+    portal_home = _portal_home()
     links = [
-        ("/",             "Overview",    "portal"),
+        (portal_home,     "Overview",    "portal"),
         ("/docs",         "Swagger UI",  "docs"),
         ("/redoc",        "ReDoc",       "redoc"),
         ("/openapi.json", "OpenAPI JSON","openapi"),
@@ -659,12 +692,12 @@ def _topbar(active: str) -> str:
     return f"""
 <header class="topbar">
   <div class="topbar-brand">
-    <a class="topbar-logo" href="/">{_ICO_CODE}</a>
-    <span class="topbar-name">PM-TRAVEL</span>
+    <a class="topbar-logo" href="{portal_home}" aria-label="Overview Backend NEXUS">{_ICO_CODE}</a>
+    <span class="topbar-name">NEXUS</span>
     <span class="topbar-tag">Backend · :8001</span>
   </div>
   <div class="topbar-right">
-    <nav class="topbar-nav">{nav}</nav>
+    <nav class="topbar-nav" aria-label="Navigasi portal backend">{nav}</nav>
     <button class="theme-btn" id="theme-toggle" aria-label="Toggle tema" title="Ganti tema">
       <span id="theme-icon">{_ICO_SUN}</span>
     </button>
@@ -679,6 +712,11 @@ def _inject_chrome(html_str: str, active: str) -> str:
         '<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />'
         f'<link rel="stylesheet" href="/backend-ui.css?v={CSS_VERSION}" />'
     )
+    if "viewport-fit=cover" not in html_str:
+        html_str = html_str.replace(
+            'content="width=device-width, initial-scale=1"',
+            'content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content"',
+        )
     theme_script = """<script>
 (function(){
   var t=localStorage.getItem('pmtravel-theme')||'dark';
@@ -716,7 +754,7 @@ def _portal_html(title: str, version: str, tags: list[dict]) -> str:
         name = tag["name"]
         path, default_desc = TAG_META.get(name, ("/api/*", tag.get("description", "")))
         desc = tag.get("description") or default_desc
-        anchor = quote(name)
+        anchor = quote(name.replace(" ", "_"))
         rows.append(
             f'<tr>'
             f'  <td>'
@@ -725,7 +763,7 @@ def _portal_html(title: str, version: str, tags: list[dict]) -> str:
             f'  </td>'
             f'  <td><span class="mod-path mono">{escape(path)}</span></td>'
             f'  <td style="text-align:right">'
-            f'    <a class="mod-link" href="/docs#{anchor}">{_ICO_EXT} Swagger</a>'
+            f'    <a class="mod-link" href="/docs#operations-tag-{anchor}">{_ICO_EXT} Swagger</a>'
             f'  </td>'
             f'</tr>'
         )
@@ -752,13 +790,13 @@ def _portal_html(title: str, version: str, tags: list[dict]) -> str:
 <html lang="id">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, interactive-widget=resizes-content" />
     <meta name="theme-color" content="#0d1a14" />
     <link rel="icon" type="image/svg+xml" href="/pm-travel.svg" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link rel="stylesheet" href="/backend-ui.css?v={CSS_VERSION}" />
-    <title>{escape(title)} · Admin Portal</title>
+    <title>NEXUS Backend · Admin Portal</title>
     <script>
       (function(){{
         var t=localStorage.getItem('pmtravel-theme')||'dark';
@@ -775,11 +813,11 @@ def _portal_html(title: str, version: str, tags: list[dict]) -> str:
       <div class="page-head anim-1">
         <div class="page-kicker">
           <span class="kicker-dot" aria-hidden="true"></span>
-          <span>PM-TRAVEL BACKEND · v{escape(version)} · OAS 3.1</span>
+          <span>NEXUS BACKEND · v{escape(version)} · OAS 3.1</span>
         </div>
         <h1>Backend API — Admin Portal</h1>
         <p>
-          Layanan REST API PM-TRAVEL untuk operasional armada koridor
+          Layanan REST API NEXUS untuk operasional armada koridor
           Tanjung Karang &rarr; Hajimena &rarr; Kotabumi.
           Gunakan Swagger UI untuk menguji endpoint. Autentikasi via JWT Bearer dari
           <code class="mono">/api/auth/login</code>.
@@ -787,6 +825,7 @@ def _portal_html(title: str, version: str, tags: list[dict]) -> str:
         <div class="page-actions">
           <a class="btn btn-primary" href="/docs">{_ICO_EXT}&nbsp;Swagger UI</a>
           <a class="btn btn-ghost" href="/redoc">ReDoc Reference</a>
+          {('<a class="btn btn-ghost" href="/">Buka Web NEXUS</a>' if _portal_home() != '/' else '')}
         </div>
       </div>
 
@@ -844,11 +883,11 @@ def _portal_html(title: str, version: str, tags: list[dict]) -> str:
         <form id="mqtt-login-form" class="mqtt-login-box">
           <div class="mqtt-field">
             <label for="mqtt-admin-email">Email Administrator</label>
-            <input id="mqtt-admin-email" type="email" placeholder="admin@pmtravel.com" required />
+            <input id="mqtt-admin-email" type="email" inputmode="email" enterkeyhint="next" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="admin1@nexus-track.id" required />
           </div>
           <div class="mqtt-field">
             <label for="mqtt-admin-pass">Kata Sandi</label>
-            <input id="mqtt-admin-pass" type="password" placeholder="Masukkan kata sandi admin" required />
+            <input id="mqtt-admin-pass" type="password" enterkeyhint="go" placeholder="Masukkan kata sandi admin" required />
           </div>
           <button type="submit" class="btn btn-primary">Buka Monitor Live MQTT</button>
           <div id="mqtt-login-err" class="mqtt-err" style="display:none"></div>
@@ -1220,6 +1259,7 @@ def register_backend_ui(app: FastAPI, *, tags: list[dict]) -> None:
         return Response(content=BACKEND_UI_CSS, media_type="text/css", headers=no_cache)
 
     @app.get("/", include_in_schema=False)
+    @app.get("/backend", include_in_schema=False)
     def backend_portal():
         return HTMLResponse(_portal_html(app.title, app.version, tags), headers=no_cache)
 
