@@ -130,5 +130,15 @@ await assert.rejects(async () => {
   await getPublicTrip('KODE-SALAH')
 }, /Kode perjalanan tidak berlaku/)
 
-console.log('LULUS: login mock, kendaraan, GPS age, trip CRUD, lifecycle operator, dan publik penumpang.')
+const workingFetch = globalThis.fetch
+globalThis.fetch = (url, options) => {
+  if (new URL(url, 'http://localhost:5173').pathname === '/api/vehicles/') {
+    return Promise.resolve(fakeJSON({ detail: 'Layanan data sementara tidak tersedia' }, 503))
+  }
+  return workingFetch(url, options)
+}
+await assert.rejects(() => loadDashboard(token), /Layanan data sementara tidak tersedia/)
+globalThis.fetch = workingFetch
+
+console.log('LULUS: login mock, kendaraan, GPS age, kegagalan API, trip CRUD, lifecycle operator, dan publik penumpang.')
 

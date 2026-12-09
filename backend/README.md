@@ -13,10 +13,10 @@ Prasyarat: PostgreSQL/PostGIS berjalan, konfigurasi lokal tersedia di
 `MQTT_PASSWORD`, serta `JWT_SECRET` minimal 32 karakter. Variabel lingkungan
 dapat mengganti nilai file. Simpan nilai rahasia di luar Git.
 
-Jalankan dari folder `backend` dengan virtual environment yang sudah dipakai proyek:
+Jalankan dari folder `backend` dengan virtual environment proyek:
 
 ```powershell
-$pmPython = Join-Path $env:LOCALAPPDATA 'PM-TRAVEL\backend-venv\Scripts\python.exe'
+$pmPython = '.\.venv\Scripts\python.exe'
 & $pmPython -m pip install -r requirements_pm10.txt
 & $pmPython run_live.py
 ```
@@ -36,6 +36,8 @@ Menjalankan `uvicorn main:app` saja **tidak menerima data alat**. Pastikan pener
 menampilkan `Subscription aktif`, lalu `GPS stored` atau `GPS duplicate` ketika
 alat mengirim pesan. Client ID penerima dibuat unik; `MQTT_CLIENT_ID` dapat
 ditetapkan lewat environment, dengan nilai berbeda untuk setiap penerima.
+`device_id` dari firmware harus terdaftar serta aktif pada kendaraan yang benar;
+pesan dari perangkat yang belum terdaftar tidak disimpan.
 Access log dimatikan agar kode publik yang berada di URL tidak tercatat oleh Uvicorn.
 
 ### Jika peta tidak memperbarui lokasi
@@ -81,7 +83,7 @@ berhenti. Kegagalan API tidak diganti dengan koordinat atau perjalanan simulasi.
 Dari folder `backend`:
 
 ```powershell
-$pmPython = Join-Path $env:LOCALAPPDATA 'PM-TRAVEL\backend-venv\Scripts\python.exe'
+$pmPython = '.\.venv\Scripts\python.exe'
 & $pmPython -m unittest discover -s tests -p 'test_pm10_*.py' -v
 & $pmPython -m unittest discover -s tests -p 'test_pm08_*.py' -v
 ```
