@@ -3,7 +3,7 @@ import gsap from 'gsap'
 import {
   Activity, AlertTriangle, ArrowRight, ArrowUpRight, Ban, BusFront, Check, CheckCircle2, ChevronDown, ChevronUp, CircleHelp, Clock3,
   Compass, Copy, Eye, EyeOff, FileText, Gauge, LayoutDashboard, ListFilter, LoaderCircle, LockKeyhole, LogOut, Mail, MapPin,
-  Menu, Navigation, Play, Plus, RadioTower, RefreshCw, Route, Search, Settings2, ShieldAlert, ShieldCheck, WifiOff, X, Zap,
+  Maximize2, Menu, Minimize2, Navigation, Play, Plus, RadioTower, RefreshCw, Route, Search, Settings2, ShieldAlert, ShieldCheck, WifiOff, X, Zap,
 } from 'lucide-react'
 import { motion, AnimatePresence } from 'motion/react'
 import { CircleMarker, MapContainer, Marker, Popup, TileLayer, Tooltip, useMap } from 'react-leaflet'
@@ -181,13 +181,23 @@ function StatCard({ icon: Icon, tone, value, label, detail }) {
 
 function FocusMap({ position, focusKey }) {
   const map = useMap()
-  const latitude = position?.[0]
-  const longitude = position?.[1]
+  const latestPositionRef = useRef(position)
+  const lastFocusedKeyRef = useRef(0)
+
   useEffect(() => {
-    if (focusKey > 0 && latitude !== undefined && longitude !== undefined) {
-      map.flyTo([latitude, longitude], 13, { duration: 0.8 })
+    latestPositionRef.current = position
+  }, [position])
+
+  useEffect(() => {
+    if (focusKey <= 0 || focusKey === lastFocusedKeyRef.current) return
+    const targetPos = latestPositionRef.current
+    const latitude = targetPos?.[0]
+    const longitude = targetPos?.[1]
+    if (latitude !== undefined && longitude !== undefined) {
+      lastFocusedKeyRef.current = focusKey
+      map.flyTo([latitude, longitude], Math.max(map.getZoom(), 13), { duration: 0.8 })
     }
-  }, [focusKey, latitude, longitude, map])
+  }, [focusKey, map])
   return null
 }
 
@@ -274,7 +284,7 @@ function FloatingPill({ selectedVehicle, onCenter }) {
 
   const status = selectedVehicle?.locationStatus ?? 'no_location'
   const tone = statusTone(status)
-  const plate = selectedVehicle?.plate ?? 'PMT-001'
+  const plate = selectedVehicle?.plate ?? 'Menunggu'
   const speed = selectedVehicle?.speed
   const speedText = speed !== null && speed !== undefined
     ? `${Number(speed).toFixed(1)} km/jam`
@@ -293,6 +303,12 @@ function FloatingPill({ selectedVehicle, onCenter }) {
       <motion.div
         className="floating-pill"
         onClick={() => setExpanded((prev) => !prev)}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault()
+            setExpanded((prev) => !prev)
+          }
+        }}
         initial={{ opacity: 0, y: -15, scale: 0.95 }}
         animate={{ opacity: 1, y: 0, scale: 1 }}
         transition={{ duration: 0.35, ease: 'easeOut' }}
@@ -352,7 +368,7 @@ function FloatingPill({ selectedVehicle, onCenter }) {
             <div className="floating-card-header">
               <div>
                 <strong>Telemetri IoT &bull; {plate}</strong>
-                <small>Pengiriman ESP32 per 10 detik</small>
+                <small>Pembaruan lokasi otomatis secara real-time</small>
               </div>
               <StatusPill tone={tone}>
                 {statusText[status] ?? status}
@@ -384,6 +400,7 @@ function FloatingPill({ selectedVehicle, onCenter }) {
                 className="floating-card-action"
                 onClick={(e) => {
                   e.stopPropagation()
+                  setExpanded(false)
                   onCenter()
                 }}
               >
@@ -439,9 +456,38 @@ function AnimatedVehicleMarker({ vehicle, icon }) {
   )
 }
 
+function MapResizeSync({ trigger }) {
+  const map = useMap()
+  useEffect(() => {
+    const rafId = window.requestAnimationFrame(() => map.invalidateSize())
+    const timerId = window.setTimeout(() => map.invalidateSize(), 220)
+    return () => {
+      window.cancelAnimationFrame(rafId)
+      window.clearTimeout(timerId)
+    }
+  }, [trigger, map])
+  return null
+}
+
 function LiveMap({ vehicles, selectedVehicle, focusKey, targets, onCenter, children }) {
   const [mapType, setMapType] = useState('m')
+  const [isFullscreen, setIsFullscreen] = useState(false)
+  const [isMinimized, setIsMinimized] = useState(false)
   const points = [routeOrigin, ...(targets.length ? targets : defaultTargets)]
+
+  useEffect(() => {
+    if (!isFullscreen) return undefined
+    const prevOverflow = document.body.style.overflow
+    document.body.style.overflow = 'hidden'
+    const handleKeyDown = (event) => {
+      if (event.key === 'Escape') setIsFullscreen(false)
+    }
+    window.addEventListener('keydown', handleKeyDown)
+    return () => {
+      document.body.style.overflow = prevOverflow
+      window.removeEventListener('keydown', handleKeyDown)
+    }
+  }, [isFullscreen])
 
   const tileConfig = {
     m: {
@@ -463,11 +509,49 @@ function LiveMap({ vehicles, selectedVehicle, focusKey, targets, onCenter, child
 
   const activeTile = tileConfig[mapType] || tileConfig.m
 
+  if (isMinimized && !isFullscreen) {
+    return (
+      <div className="map-shell map-shell--minimized">
+        <div className="map-minimized-bar">
+          <div className="map-minimized-info">
+            <MapPin size={16} />
+            <span>Peta disembunyikan</span>
+            {selectedVehicle?.plate && (
+              <small>
+                {selectedVehicle.plate} &bull; {statusText[selectedVehicle.locationStatus] ?? selectedVehicle.locationStatus}
+              </small>
+            )}
+          </div>
+          <div className="map-minimized-actions">
+            <button
+              type="button"
+              className="map-view-btn"
+              onClick={() => setIsMinimized(false)}
+            >
+              <ChevronDown size={14} /> Tampilkan Peta
+            </button>
+            <button
+              type="button"
+              className="map-view-btn map-view-btn--primary"
+              onClick={() => {
+                setIsMinimized(false)
+                setIsFullscreen(true)
+              }}
+            >
+              <Maximize2 size={13} /> Layar Penuh
+            </button>
+          </div>
+        </div>
+        {children}
+      </div>
+    )
+  }
+
   return (
     <div className="map-shell">
-      <div className="map-canvas">
+      <div className={`map-canvas ${isFullscreen ? 'map-canvas--fullscreen' : ''}`}>
         <FloatingPill selectedVehicle={selectedVehicle} onCenter={onCenter} />
-        
+
         <div className="map-layer-selector">
           <button
             type="button"
@@ -495,6 +579,40 @@ function LiveMap({ vehicles, selectedVehicle, focusKey, targets, onCenter, child
           </button>
         </div>
 
+        <div className="map-view-controls">
+          {isFullscreen ? (
+            <button
+              type="button"
+              className="map-view-btn map-view-btn--primary"
+              onClick={() => setIsFullscreen(false)}
+              aria-label="Perkecil peta dari layar penuh"
+            >
+              <Minimize2 size={13} /> Perkecil
+            </button>
+          ) : (
+            <>
+              <button
+                type="button"
+                className="map-view-btn"
+                onClick={() => setIsMinimized(true)}
+                aria-label="Lipat atau sembunyikan peta"
+                title="Lipat peta"
+              >
+                <ChevronUp size={14} /> Lipat
+              </button>
+              <button
+                type="button"
+                className="map-view-btn map-view-btn--primary"
+                onClick={() => setIsFullscreen(true)}
+                aria-label="Tampilkan peta layar penuh"
+                title="Layar penuh"
+              >
+                <Maximize2 size={13} /> Layar Penuh
+              </button>
+            </>
+          )}
+        </div>
+
         <MapContainer
           center={[-5.17, 105.04]}
           zoom={10}
@@ -506,15 +624,16 @@ function LiveMap({ vehicles, selectedVehicle, focusKey, targets, onCenter, child
           doubleClickZoom={true}
           touchZoom={true}
           zoomAnimation={true}
+          attributionControl={false}
           className="travel-map"
         >
           <TileLayer
             key={mapType}
-            attribution="&copy; Google Maps"
             url={activeTile.url}
             subdomains={['mt0', 'mt1', 'mt2', 'mt3']}
             maxZoom={activeTile.maxZoom}
           />
+          <MapResizeSync trigger={isFullscreen} />
           <FitRoute points={points} />
           {points.map((point, index) => (
             <CircleMarker
@@ -565,6 +684,24 @@ function Dashboard({ data, sync, onRefresh, onNavigate, search, setSearch, filte
   }), [vehicles, search, filter])
   const freshCount = vehicles.filter((vehicle) => vehicle.locationStatus === 'fresh').length
   const activeTripCount = trips.filter((trip) => trip.status === 'active').length
+  const activeVehicleTrip = trips.find(
+    (trip) => trip.status === 'active' && (!selectedVehicle || trip.vehicleId === selectedVehicle.id),
+  ) ?? trips.find((trip) => trip.status === 'active') ?? null
+  const activeEtaTarget = activeVehicleTrip?.targets?.find(
+    (target) => target.eta && target.eta.status !== 'unavailable' && target.eta.predicted_duration_seconds != null,
+  ) ?? null
+  const etaStatValue = sync.loading
+    ? '—'
+    : activeEtaTarget
+      ? formatDurationMinutes(activeEtaTarget.eta.predicted_duration_seconds)
+      : activeVehicleTrip
+        ? 'Menunggu GPS'
+        : '—'
+  const etaStatDetail = activeEtaTarget
+    ? `Ke ${activeEtaTarget.name} • ${formatClockWIB(activeEtaTarget.eta.predicted_arrival_at) ?? 'Aktif'}`
+    : activeVehicleTrip
+      ? 'Menunggu sinyal GPS terbaru'
+      : 'Tampil saat perjalanan dimulai'
   const warning = sync.error || data.warning
 
   return (
@@ -581,7 +718,7 @@ function Dashboard({ data, sync, onRefresh, onNavigate, search, setSearch, filte
         <StatCard icon={BusFront} tone="teal" value={sync.loading ? '—' : vehicles.length} label="Total kendaraan" detail="Armada yang terdaftar" />
         <StatCard icon={Route} tone="blue" value={sync.loading ? '—' : activeTripCount} label="Perjalanan aktif" detail="Perjalanan yang sedang berlangsung" />
         <StatCard icon={Navigation} tone="amber" value={sync.loading ? '—' : freshCount} label="GPS terkini" detail="Usia posisi ≤ 30 detik" />
-        <StatCard icon={Clock3} tone="rose" value="—" label="Estimasi tiba" detail="Prediksi waktu belum tersedia" />
+        <StatCard icon={Clock3} tone="rose" value={etaStatValue} label="Estimasi tiba" detail={etaStatDetail} />
       </div>
 
       <div className="content-toolbar">
@@ -678,18 +815,18 @@ function BottomTabBar({ activePage, onNavigate }) {
             type="button"
             className={`bottom-tab-item ${isActive ? 'bottom-tab-item--active' : ''}`}
             onClick={() => onNavigate(name)}
-            whileTap={{ scale: 0.9 }}
+            whileTap={{ scale: 0.94 }}
             aria-current={isActive ? 'page' : undefined}
           >
+            {isActive && (
+              <motion.span
+                className="bottom-tab-pill-indicator"
+                layoutId="bottomTabIndicator"
+                transition={{ type: 'spring', stiffness: 450, damping: 32 }}
+              />
+            )}
             <span className="bottom-tab-icon-wrap">
-              <Icon size={19} />
-              {isActive && (
-                <motion.span
-                  className="bottom-tab-pill-indicator"
-                  layoutId="bottomTabIndicator"
-                  transition={{ type: 'spring', stiffness: 450, damping: 32 }}
-                />
-              )}
+              <Icon size={18} />
             </span>
             <span className="bottom-tab-label">{name}</span>
           </motion.button>
@@ -715,10 +852,11 @@ function SecondaryPage({ page, data, sync }) {
     : page === 'Perjalanan'
       ? data.trips.map((item) => [item.id, data.vehicles.find((vehicle) => vehicle.id === item.vehicleId)?.plate ?? item.vehicleId ?? '—', ({ active: 'Berlangsung', completed: 'Selesai', cancelled: 'Dibatalkan', planned: 'Terjadwal' })[item.status] ?? item.status, etaLabel(data.trips, item.vehicleId)])
       : [
+        ['Platform sistem', 'NEXUS', 'Track With The Journey!', 'IoT-Based Vehicle Tracking System'],
         ['Koneksi server', sync.loading ? 'Menghubungkan' : sync.connected ? 'Terhubung' : 'Terputus', 'Otomatis', 'Dashboard mengambil data dari server operasional'],
         ['Pembaruan dashboard', 'Setiap 5 detik', 'Otomatis', 'Posisi berubah ketika data GPS baru diterima'],
         ['Zona waktu', 'Asia/Jakarta', 'WIB', 'Seluruh waktu mengikuti waktu Indonesia barat'],
-        ['Estimasi tiba', 'Belum tersedia', 'Menunggu integrasi', 'Prediksi akan ditampilkan ketika tersedia'],
+        ['Estimasi tiba (ETA)', 'Aktif otomatis', 'Real-time', 'Dihitung dari posisi GPS & rute perjalanan'],
         ['Sesi akun', 'Aktif', 'Terautentikasi', 'Keluar atau muat ulang halaman untuk mengakhiri sesi'],
       ]
   return (
@@ -740,6 +878,30 @@ function SecondaryPage({ page, data, sync }) {
               <tr key={`${row[0]}-${index}`}>{row.map((value, cell) => <td key={`${cell}-${value}`}>{value}</td>)}</tr>
             )) : <tr><td colSpan="4">{sync.loading ? 'Memuat data...' : 'Belum ada data yang tersedia.'}</td></tr>}</tbody>
           </table>
+        </div>
+        <div className="secondary-mobile-list">
+          {rows.length ? rows.map((row, index) => (
+            <article key={`${row[0]}-${index}`} className="secondary-mobile-card">
+              <div className="secondary-mobile-head">
+                <strong>{row[0]}</strong>
+                <span>{row[2]}</span>
+              </div>
+              <div className="secondary-mobile-grid">
+                <div>
+                  <span>{headings[1]}</span>
+                  <strong>{row[1]}</strong>
+                </div>
+                <div>
+                  <span>{headings[3]}</span>
+                  <strong>{row[3]}</strong>
+                </div>
+              </div>
+            </article>
+          )) : (
+            <div className="trip-mobile-empty">
+              {sync.loading ? 'Memuat data...' : 'Belum ada data yang tersedia.'}
+            </div>
+          )}
         </div>
       </div>
     </>
@@ -777,7 +939,7 @@ function TripDetailModal({ trip, token, onClose, onUpdated }) {
       } catch (err) {
         if (active) {
           if (err.status === 403 || err.status === 404) {
-            setError('Akses ditolak: Anda tidak memiliki izin atau kendaraan ini di luar kewenangan akun Anda (Otorisasi backend ditegakkan).')
+            setError('Akses ditolak: Anda tidak memiliki izin untuk melihat detail kendaraan atau perjalanan ini.')
           } else {
             setError(err.message || 'Gagal memuat detail perjalanan.')
           }
@@ -1132,7 +1294,7 @@ function CreateTripModal({ token, vehicles, onClose, onCreated }) {
               </div>
             </div>
           </div>
-          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px', marginTop: '10px' }}>
+          <div className="create-trip-actions">
             <button type="button" className="outline-button" onClick={onClose} disabled={busy}>
               Batal
             </button>
@@ -1309,6 +1471,60 @@ function TripManagementPage({ token, vehicles = [], onTripUpdated }) {
             </tbody>
           </table>
         </div>
+
+        <div className="trip-mobile-list">
+          {loading && !trips.length ? (
+            <div className="trip-mobile-empty">
+              <LoaderCircle size={22} className="spin" style={{ margin: '0 auto 8px' }} />
+              <div>Memuat riwayat perjalanan...</div>
+            </div>
+          ) : trips.length ? (
+            trips.map((trip) => {
+              const vehicleObj = vehicles.find((v) => v.id === trip.vehicle_id)
+              const plateText = trip.plate_number !== '—' ? trip.plate_number : vehicleObj?.plate || trip.vehicle_id || '—'
+              return (
+                <article key={trip.trip_id} className="trip-mobile-card">
+                  <div className="trip-mobile-card-top">
+                    <span className="trip-plate-badge">{plateText}</span>
+                    <TripStatusPill status={trip.status} />
+                  </div>
+                  <div className="trip-mobile-card-id">{trip.trip_id}</div>
+                  <div className="trip-corridor-flow trip-mobile-corridor">
+                    <span>Tg. Karang</span>
+                    <span className="trip-corridor-arrow">➔</span>
+                    <strong style={{ color: trip.arrived_hajimena_at ? '#2d784c' : 'inherit' }}>
+                      {trip.arrived_hajimena_at ? 'Hajimena (Tiba)' : 'Hajimena'}
+                    </strong>
+                    <span className="trip-corridor-arrow">➔</span>
+                    <span>Kotabumi</span>
+                  </div>
+                  <div className="trip-mobile-times">
+                    <div>
+                      <span>Mulai</span>
+                      <strong>{formatTime(trip.started_at)}</strong>
+                    </div>
+                    <div>
+                      <span>Selesai</span>
+                      <strong>{formatTime(trip.ended_at)}</strong>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    className="trip-detail-btn trip-mobile-detail-btn"
+                    onClick={() => setSelectedTrip(trip)}
+                  >
+                    <Settings2 size={14} />
+                    <span>Kelola / Detail</span>
+                  </button>
+                </article>
+              )
+            })
+          ) : (
+            <div className="trip-mobile-empty">
+              Tidak ada perjalanan yang sesuai dengan filter ini.
+            </div>
+          )}
+        </div>
       </div>
 
       {selectedTrip && (
@@ -1338,121 +1554,46 @@ function TripManagementPage({ token, vehicles = [], onTripUpdated }) {
   )
 }
 
-function Brand({ light = false }) {
-  return <div className={`brand ${light ? 'brand--light' : ''}`} aria-label="PM-TRAVEL"><span className="brand-icon"><Navigation size={23} strokeWidth={2.4} /></span><span>pm<span className="brand-word">travel</span><span className="brand-period">.</span></span></div>
+function Brand({ light = false, withTagline = false }) {
+  return (
+    <div className={`brand ${light ? 'brand--light' : ''}`} aria-label="NEXUS — Track With The Journey!">
+      <span className="brand-icon brand-icon--nexus" aria-hidden="true">
+        <svg viewBox="0 0 28 24" width="22" height="19" fill="none">
+          <g transform="skewX(-12) translate(4, 2)">
+            <rect x="0" y="0" width="7" height="6.5" fill="currentColor" />
+            <rect x="7" y="0" width="7" height="6.5" fill="currentColor" opacity="0.22" />
+            <rect x="14" y="0" width="7" height="6.5" fill="currentColor" />
+            <rect x="0" y="6.5" width="7" height="6.5" fill="currentColor" opacity="0.22" />
+            <rect x="7" y="6.5" width="7" height="6.5" fill="currentColor" />
+            <rect x="14" y="6.5" width="7" height="6.5" fill="currentColor" opacity="0.22" />
+            <rect x="0" y="13" width="7" height="6.5" fill="currentColor" />
+            <rect x="7" y="13" width="7" height="6.5" fill="currentColor" opacity="0.22" />
+            <rect x="14" y="13" width="7" height="6.5" fill="currentColor" />
+          </g>
+        </svg>
+      </span>
+      <span className="brand-text-wrap">
+        <span className="brand-nexus-word">NEXUS</span>
+        {withTagline && <small className="brand-tagline">TRACK WITH THE JOURNEY!</small>}
+      </span>
+    </div>
+  )
 }
 
 function RouteIllustration() {
-  const [speed, setSpeed] = useState(48)
-  const [progress, setProgress] = useState(36)
-  const [locationText, setLocationText] = useState('Dekat Natar / Hajimena')
-  const [etaText, setEtaText] = useState('~1 jam 35 menit')
-
-  useEffect(() => {
-    const timer = setInterval(() => {
-      setSpeed(Math.round(46 + Math.random() * 8))
-      setProgress((prev) => {
-        const next = prev + 0.8
-        const bounded = next > 82 ? 18 : next
-        if (bounded < 42) {
-          setLocationText('Dekat Natar / Hajimena')
-          setEtaText('~1 jam 35 menit')
-        } else if (bounded < 65) {
-          setLocationText('Lintas Tegineneng')
-          setEtaText('~55 menit')
-        } else {
-          setLocationText('Mendekati Kotabumi')
-          setEtaText('~15 menit')
-        }
-        return bounded
-      })
-    }, 2200)
-    return () => clearInterval(timer)
-  }, [])
-
   return (
-    <div className="travel-hero-panel" role="region" aria-label="Pemantauan Perjalanan Travel">
-      <div className="travel-hero-topbar">
-        <div className="hero-route-tag">
-          <span className="hero-route-badge">Rute Lintas Tengah Lampung</span>
+    <div className="travel-hero-panel" role="region" aria-label="Koridor Pemantauan NEXUS Lampung">
+      <div className="nexus-hero-glass-strip">
+        <div className="nexus-hero-top">
+          <span className="nexus-hero-badge">
+            <span className="live-pulse-dot" />
+            Pelacakan GPS Real-Time
+          </span>
+          <span className="nexus-hero-corridor">Koridor Lampung</span>
         </div>
-        <div className="hero-live-badge">
-          <span className="live-pulse-dot" />
-          <span>Pelacakan Aktif</span>
-        </div>
-      </div>
-
-      <div className="travel-map-card">
-        <div className="travel-map-header">
-          <div className="travel-vehicle-badge">
-            <span className="plate-badge">BE 7001 AA</span>
-            <span className="vehicle-name">Toyota HiAce &bull; Travel Eksekutif</span>
-          </div>
-          <div className="travel-status-tag">
-            <span className="status-dot" />
-            <span>Terhubung</span>
-          </div>
-        </div>
-
-        <div className="travel-road-viewport">
-          <svg className="travel-road-svg" viewBox="0 0 500 170" fill="none" preserveAspectRatio="none">
-            <path d="M 30 110 C 130 130, 200 60, 310 90 S 420 50, 480 70" stroke="#1f3b30" strokeWidth="36" strokeLinecap="round" />
-            <path d="M 30 110 C 130 130, 200 60, 310 90 S 420 50, 480 70" stroke="#0e231b" strokeWidth="32" strokeLinecap="round" />
-            <path d="M 30 110 C 130 130, 200 60, 310 90 S 420 50, 480 70" stroke="#facc15" strokeWidth="2" strokeDasharray="8 10" strokeLinecap="round" opacity="0.65" />
-            <circle cx="45" cy="112" r="6" fill="#10b981" stroke="#064e3b" strokeWidth="2" />
-            <text x="25" y="140" fill="#cbd5e1" fontSize="9" fontWeight="600">Tj. Karang</text>
-            <circle cx="215" cy="67" r="5" fill="#38bdf8" stroke="#0369a1" strokeWidth="2" />
-            <text x="195" y="52" fill="#38bdf8" fontSize="9" fontWeight="600">Hajimena</text>
-            <circle cx="465" cy="70" r="7" fill="#f43f5e" stroke="#881337" strokeWidth="2" />
-            <text x="430" y="98" fill="#f43f5e" fontSize="9" fontWeight="600">Kotabumi</text>
-          </svg>
-
-          <div className="travel-vehicle-marker" style={{ left: `${progress}%` }}>
-            <div className="travel-headlights-beam" />
-            <div className="travel-hiace-van" title="BE 7001 AA (Travel HiAce)">
-              <svg width="78" height="38" viewBox="0 0 120 56" fill="none">
-                <ellipse cx="60" cy="51" rx="52" ry="4" fill="rgba(0,0,0,0.6)" />
-                <path d="M 8 36 L 10 22 C 12 16, 18 12, 26 12 L 86 12 C 92 12, 97 15, 102 21 L 114 31 C 117 34, 118 38, 118 42 L 118 45 L 8 45 Z" fill="#ffffff" stroke="#334155" strokeWidth="1.5" />
-                <path d="M 28 15 L 50 15 L 50 28 L 24 28 Z" fill="#0f172a" />
-                <path d="M 53 15 L 75 15 L 75 28 L 53 28 Z" fill="#0f172a" />
-                <path d="M 78 15 L 94 15 L 103 27 L 78 28 Z" fill="#0f172a" />
-                <path d="M 12 36 L 110 36 L 112 39 L 10 39 Z" fill="#059669" />
-                <path d="M 16 40 L 100 40 L 101 42 L 14 42 Z" fill="#10b981" />
-                <polygon points="112,30 118,34 115,38 109,34" fill="#fef08a" stroke="#ca8a04" strokeWidth="0.8" />
-                <rect x="7" y="24" width="3" height="12" rx="1.5" fill="#ef4444" />
-                <circle cx="28" cy="46" r="9" fill="#1e293b" />
-                <circle cx="28" cy="46" r="5" fill="#94a3b8" />
-                <circle cx="28" cy="46" r="2" fill="#0f172a" />
-                <circle cx="94" cy="46" r="9" fill="#1e293b" />
-                <circle cx="94" cy="46" r="5" fill="#94a3b8" />
-                <circle cx="94" cy="46" r="2" fill="#0f172a" />
-              </svg>
-              <div className="travel-plate-tag">BE 7001 AA</div>
-            </div>
-            <div className="travel-gps-pulse">
-              <span className="pulse-wave" />
-              <span className="pulse-point" />
-            </div>
-          </div>
-        </div>
-
-        <div className="travel-ticker-grid">
-          <div className="travel-ticker-item">
-            <span className="ticker-label">Kecepatan Mobil</span>
-            <strong className="ticker-val ticker-val--speed">{speed} km/jam</strong>
-          </div>
-          <div className="travel-ticker-item">
-            <span className="ticker-label">Lokasi Terkini</span>
-            <strong className="ticker-val">{locationText}</strong>
-          </div>
-          <div className="travel-ticker-item">
-            <span className="ticker-label">Tujuan Berikutnya</span>
-            <strong className="ticker-val ticker-val--target">Pos Hajimena (~4 km)</strong>
-          </div>
-          <div className="travel-ticker-item">
-            <span className="ticker-label">Estimasi Sampai Kotabumi</span>
-            <strong className="ticker-val ticker-val--eta">{etaText}</strong>
-          </div>
+        <div className="nexus-hero-bottom">
+          <strong>Tanjung Karang &rarr; Hajimena &rarr; Kotabumi</strong>
+          <small>Pemantauan posisi armada, telemetri IoT, dan estimasi waktu tiba otomatis</small>
         </div>
       </div>
     </div>
@@ -1676,36 +1817,44 @@ function LoginPage({ onLogin, busy, error, onTrackTrip }) {
   return (
     <main className="login-page">
       <section className="login-story" aria-labelledby="login-story-title">
-        <Brand light />
+        <img
+          src="/nexus-shuttle-hero.jpg"
+          alt=""
+          aria-hidden="true"
+          className="login-story-bg"
+        />
+        <div className="login-story-scrim" aria-hidden="true" />
+        <div className="login-story-blur-mask" aria-hidden="true" />
+        <Brand light withTagline />
         <div className="login-story-content">
           <div className="hero-corridor-label">
             <span className="dot" />
-            <span>TRAYEK REGULER LAMPUNG</span>
+            <span>IOT-BASED VEHICLE TRACKING SYSTEM</span>
           </div>
           <h1 id="login-story-title">
             Pantau Lokasi Travel &<br />
             <span>Waktu Sampai.</span>
           </h1>
           <p>
-            Ketahui posisi mobil travel terkini dan perkiraan waktu tiba di lokasi penjemputan Anda secara langsung.
+            Engineered to Connect. Designed to Track. Ketahui posisi kendaraan terkini dan perkiraan waktu tiba perjalanan Anda secara real-time.
           </p>
 
           <RouteIllustration />
 
           <div className="story-features">
+            <span><Check size={15} /> Pelacakan Real-Time</span>
+            <span><Check size={15} /> Estimasi Tiba Otomatis</span>
             <span><Check size={15} /> Layanan Antar Kota</span>
-            <span><Check size={15} /> Jadwal Pagi, Siang & Sore</span>
-            <span><Check size={15} /> Pembaruan Otomatis</span>
           </div>
         </div>
         <div className="login-story-footer">
-          <span>Layanan Resmi PM-TRAVEL Lampung</span>
+          <span>NEXUS &bull; Track With The Journey!</span>
           <span>Tanjung Karang &bull; Hajimena &bull; Kotabumi</span>
         </div>
       </section>
 
       <section className="login-form-panel" aria-labelledby="login-title">
-        <div className="mobile-login-brand"><Brand /></div>
+        <div className="mobile-login-brand"><Brand withTagline /></div>
         <div className="login-card">
           <div className="login-tabs" role="tablist">
             <button
@@ -1747,12 +1896,15 @@ function LoginPage({ onLogin, busy, error, onTrackTrip }) {
                         id="login-user"
                         name="email"
                         type="email"
+                        inputMode="email"
+                        enterKeyHint="next"
                         autoComplete="username"
                         autoCapitalize="none"
+                        autoCorrect="off"
                         spellCheck={false}
                         value={email}
                         onChange={(event) => setEmail(event.target.value)}
-                        placeholder="operator@pmtravel.com"
+                        placeholder="operator@nexus-track.id"
                         required
                         aria-describedby={error ? 'login-error' : undefined}
                         aria-invalid={error ? true : undefined}
@@ -1767,6 +1919,7 @@ function LoginPage({ onLogin, busy, error, onTrackTrip }) {
                         id="login-password"
                         name="password"
                         type={showPassword ? 'text' : 'password'}
+                        enterKeyHint="go"
                         autoComplete="current-password"
                         value={password}
                         onChange={(event) => setPassword(event.target.value)}
@@ -1819,33 +1972,15 @@ function LoginPage({ onLogin, busy, error, onTrackTrip }) {
                         id="trip-code-input"
                         name="code"
                         type="text"
+                        enterKeyHint="search"
                         autoCapitalize="none"
+                        autoCorrect="off"
                         spellCheck={false}
                         value={tripCode}
                         onChange={(event) => setTripCode(event.target.value)}
-                        placeholder="Contoh: TRIP-KOTABUMI-01"
+                        placeholder="Masukkan kode tiket perjalanan"
                         required
                       />
-                    </div>
-                  </div>
-
-                  <div className="passenger-code-samples">
-                    <span className="sample-label">Coba contoh kode tiket:</span>
-                    <div className="sample-chips">
-                      <button
-                        type="button"
-                        onClick={() => setTripCode('TRIP-KOTABUMI-01')}
-                        className="sample-chip"
-                      >
-                        TRIP-KOTABUMI-01 (Mobil Berjalan)
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setTripCode('TRIP-HAJIMENA-02')}
-                        className="sample-chip"
-                      >
-                        TRIP-HAJIMENA-02
-                      </button>
                     </div>
                   </div>
 
@@ -1877,7 +2012,7 @@ function LoginPage({ onLogin, busy, error, onTrackTrip }) {
         </div>
 
         <footer className="login-form-footer">
-          © {new Date().getFullYear()} PM-TRAVEL <span>Sistem Pemantauan Travel Lampung</span>
+          © {new Date().getFullYear()} NEXUS <span>Track With The Journey!</span>
         </footer>
       </section>
     </main>
@@ -2028,7 +2163,11 @@ function App() {
                 onClick={() => navigate(name)}
                 className={`nav-item ${page === name ? 'nav-item--active' : ''}`}
                 aria-current={page === name ? 'page' : undefined}
-              ><Icon size={19} /><span>{name}</span></button>
+              >
+                <Icon size={19} />
+                <span>{name}</span>
+                {page === name && <span className="nav-active-dot" aria-hidden="true" />}
+              </button>
             ))}
           </nav>
           <div className="sidebar-corridor"><span><Route size={15} />KORIDOR LAMPUNG</span><strong>Tanjung Karang</strong><i /><strong>Hajimena</strong><i /><strong>Kotabumi</strong></div>
@@ -2067,8 +2206,8 @@ function App() {
             </motion.div>
           </AnimatePresence>
           <footer className="site-footer">
-            <span>© {new Date().getFullYear()} PM-TRAVEL · Sistem Pemantauan Travel</span>
-            <span><ShieldCheck size={12} />Ruang operasional armada</span>
+            <span>© {new Date().getFullYear()} NEXUS · Track With The Journey!</span>
+            <span><ShieldCheck size={12} />IoT-Based Vehicle Tracking System</span>
           </footer>
         </main>
       </div>
