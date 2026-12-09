@@ -2,6 +2,7 @@
 from datetime import timezone
 from fastapi import HTTPException
 from sqlalchemy import text
+from auth import can_view_shared_fleet
 from telemetry_status import location_freshness
 from eta_service import predict_target_eta
 
@@ -24,7 +25,7 @@ def owned_trip(conn, trip_id, user, for_update=False):
     if for_update:
         q += ' FOR UPDATE OF t'
     row = conn.execute(text(q), {'trip_id': trip_id,
-                                 'is_admin': user['role'] == 'admin',
+                                 'is_admin': can_view_shared_fleet(user),
                                  'user_id': user['id']}).mappings().first()
     if row is None:
         raise HTTPException(404, 'Perjalanan tidak ditemukan atau bukan kewenangan akun')

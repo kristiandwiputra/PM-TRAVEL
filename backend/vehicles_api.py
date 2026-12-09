@@ -4,7 +4,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import Field, StrictBool, field_validator
 from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
-from auth import require_roles
+from auth import can_view_shared_fleet, require_roles
 from database import engine
 from location_service import get_latest_location
 from api_schemas import PROTECTED_RESPONSES, RequestModel, VehicleLocationResponse, VehicleResponse
@@ -38,7 +38,7 @@ def vehicle_access(conn, vehicle_id, user):
       FROM vehicles WHERE id=CAST(:vehicle_id AS uuid)
        AND (:is_admin OR operator_id=CAST(:user_id AS uuid))
     '''), {'vehicle_id':str(vehicle_id),
-           'is_admin':user['role']=='admin','user_id':user['id']}).mappings().first()
+           'is_admin':can_view_shared_fleet(user),'user_id':user['id']}).mappings().first()
     if row is None:
         raise HTTPException(404, 'Kendaraan tidak ditemukan atau bukan kewenangan akun')
     return dict(row)
@@ -54,7 +54,7 @@ def list_vehicles(limit:int=Query(50,ge=1,le=100),offset:int=Query(0,ge=0,le=100
           FROM vehicles
           WHERE (:is_admin OR operator_id=CAST(:user_id AS uuid))
           ORDER BY plate_number LIMIT :limit OFFSET :offset
-        '''), {'is_admin':user['role']=='admin','user_id':user['id'],
+        '''), {'is_admin':can_view_shared_fleet(user),'user_id':user['id'],
                'limit':limit,'offset':offset}).mappings().all()
     return [dict(r) for r in rows]
 

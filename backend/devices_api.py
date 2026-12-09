@@ -4,7 +4,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import Field, StrictBool, field_validator
 from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
-from auth import require_roles
+from auth import can_view_shared_fleet, require_roles
 from database import engine
 from api_schemas import DeviceDetailResponse, DeviceResponse, PROTECTED_RESPONSES, RequestModel
 
@@ -41,7 +41,7 @@ def list_devices(limit:int=Query(50,ge=1,le=100),offset:int=Query(0,ge=0,le=1000
           FROM devices d JOIN vehicles v ON v.id=d.vehicle_id
           WHERE (:admin OR v.operator_id=CAST(:user_id AS uuid))
           ORDER BY d.device_id LIMIT :limit OFFSET :offset
-        '''),{'admin':user['role']=='admin','user_id':user['id'],
+        '''),{'admin':can_view_shared_fleet(user),'user_id':user['id'],
               'limit':limit,'offset':offset}).mappings().all()
     return [dict(r) for r in rows]
 
@@ -54,7 +54,7 @@ def device_detail(device_id:str,user=Depends(require_roles('operator','admin')))
           FROM devices d JOIN vehicles v ON v.id=d.vehicle_id
           WHERE d.device_id=:device_id
             AND (:admin OR v.operator_id=CAST(:user_id AS uuid))
-        '''),{'device_id':device_id,'admin':user['role']=='admin',
+        '''),{'device_id':device_id,'admin':can_view_shared_fleet(user),
               'user_id':user['id']}).mappings().first()
     if row is None:
         raise HTTPException(404,'Perangkat tidak ditemukan atau bukan kewenangan akun')

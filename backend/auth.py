@@ -146,6 +146,13 @@ def require_roles(*allowed_roles):
     return check_access
 
 
+def can_view_shared_fleet(user: dict) -> bool:
+    """Allow operators to view shared company fleet when PMTRAVEL_SHARED_FLEET=1."""
+    if user.get("role") == "admin":
+        return True
+    return os.getenv("PMTRAVEL_SHARED_FLEET", "0") == "1" and user.get("role") == "operator"
+
+
 @router.get("/me", response_model=UserProfile, summary="Profil akun yang sedang masuk")
 def my_profile(user=Depends(get_current_user)):
     return user

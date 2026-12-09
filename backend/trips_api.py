@@ -7,7 +7,7 @@ from uuid import UUID, uuid4
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query
 from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
-from auth import require_roles
+from auth import can_view_shared_fleet, require_roles
 from database import engine
 from eta_trainer import retrain_from_completed_trips
 from trip_core import iso, owned_trip, trip_view
@@ -31,7 +31,7 @@ def require_vehicle(conn, vehicle_id, user, for_update=False):
     if for_update:
         sql += ' FOR UPDATE'
     row = conn.execute(text(sql), {'vehicle_id': str(vehicle_id),
-                                  'is_admin': user['role']=='admin',
+                                  'is_admin': can_view_shared_fleet(user),
                                   'user_id': user['id']}).mappings().first()
     if row is None:
         raise HTTPException(404, 'Kendaraan tidak aktif atau bukan kewenangan akun')
@@ -66,7 +66,7 @@ def list_trips(status: TripStatus | None = Query(default=None),
                user=Depends(require_roles('operator','admin'))):
     # Avoid untyped NULL parameter in PostgreSQL (:status IS NULL).
     status_filter = ' AND t.status = :status' if status else ''
-    params = {'is_admin': user['role']=='admin', 'user_id': user['id'],
+    params = {'is_admin': can_view_shared_fleet(user), 'user_id': user['id'],
               'limit': limit, 'offset': offset}
     if status:
         params['status'] = status
