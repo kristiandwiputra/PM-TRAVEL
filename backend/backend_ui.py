@@ -1,5 +1,6 @@
 """Antarmuka web backend NEXUS — Admin Portal dengan dark/light theme, motion, warna selaras frontend."""
 
+import json
 import os
 from html import escape
 from urllib.parse import quote
@@ -8,7 +9,7 @@ from fastapi import FastAPI
 from fastapi.openapi.docs import get_redoc_html, get_swagger_ui_html
 from fastapi.responses import HTMLResponse, Response
 
-CSS_VERSION = "9"
+CSS_VERSION = "10"
 
 
 def _portal_home() -> str:
@@ -514,6 +515,7 @@ code,.mono{font-family:'JetBrains Mono',ui-monospace,monospace;}
 .swagger-ui .dialog-ux .modal-ux-header h3,.swagger-ui .dialog-ux .modal-ux-content p,.swagger-ui .dialog-ux .modal-ux-content label{color:var(--ink)!important;}
 .swagger-ui section.models{background:var(--surface)!important;border:1px solid var(--border)!important;border-radius:12px!important;}
 .swagger-ui section.models h4{color:var(--ink)!important;}
+redoc{display:block;background:#ffffff;color:#1f2937;}
 
 /* ══════════════════════════════════════════════
    LIVE MQTT TELEMETRY PANEL (ADMIN)
@@ -616,9 +618,11 @@ code,.mono{font-family:'JetBrains Mono',ui-monospace,monospace;}
   .topbar{height:auto;padding:calc(10px + env(safe-area-inset-top,0px)) max(14px,env(safe-area-inset-right,0px)) 10px max(14px,env(safe-area-inset-left,0px));flex-wrap:wrap;gap:8px;}
   .topbar-brand{width:100%;justify-content:space-between;}
   .topbar-right{width:100%;justify-content:space-between;}
-  .topbar-nav{flex:1;}
+  .topbar-nav{flex:1;min-width:0;}
+  .topbar-nav a{font-size:12px;padding:6px 9px;}
   .wrap{padding:22px max(14px,env(safe-area-inset-right,0px)) calc(48px + env(safe-area-inset-bottom,0px)) max(14px,env(safe-area-inset-left,0px));}
   .page-head h1{font-size:22px;}
+  .page-actions .btn{white-space:nowrap;padding:9px 14px;font-size:12.5px;}
   .panel-head{padding:13px 15px;flex-wrap:wrap;gap:8px;}
   .mqtt-login-box{padding:15px;flex-direction:column;align-items:stretch;}
   .mqtt-field{flex:1 1 auto;width:100%;}
@@ -728,8 +732,8 @@ def _inject_chrome(html_str: str, active: str) -> str:
 (function(){
   var btn=document.getElementById('theme-toggle');
   var icon=document.getElementById('theme-icon');
-  var SUN=""" + f'"{_ICO_SUN}"' + """;
-  var MOON=""" + f'"{_ICO_MOON}"' + """;
+  var SUN=""" + json.dumps(_ICO_SUN) + """;
+  var MOON=""" + json.dumps(_ICO_MOON) + """;
   function apply(t){
     if(t==='light'){document.documentElement.setAttribute('data-theme','light');icon.innerHTML=MOON;}
     else{document.documentElement.removeAttribute('data-theme');icon.innerHTML=SUN;}
