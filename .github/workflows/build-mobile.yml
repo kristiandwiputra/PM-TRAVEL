@@ -43,7 +43,7 @@ jobs:
 
       - name: Build web bundle for mobile
         env:
-          VITE_API_ORIGIN: http://13.239.253.8
+          VITE_API_ORIGIN: http://16.178.145.154
         run: npm run build
 
       - name: Sync Capacitor Android
@@ -88,7 +88,7 @@ jobs:
 
       - name: Build web bundle for mobile
         env:
-          VITE_API_ORIGIN: http://13.239.253.8
+          VITE_API_ORIGIN: http://16.178.145.154
         run: npm run build
 
       - name: Sync Capacitor iOS
