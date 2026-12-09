@@ -1,6 +1,8 @@
 // PM_12: pembacaan kontrak PM_10, tanpa data GPS simulasi atau perubahan database.
-// Browser memakai /api melalui proxy Vite (dev) / Nginx (produksi).
-const API_PREFIX = '/api'
+// Web memakai /api (proxy Vite / Nginx); aplikasi mobile native memakai VITE_API_ORIGIN.
+const RAW_API_ORIGIN =
+  (typeof import.meta !== 'undefined' && import.meta.env && import.meta.env.VITE_API_ORIGIN) || ''
+const API_PREFIX = RAW_API_ORIGIN ? `${RAW_API_ORIGIN.replace(/\/+$/, '')}/api` : '/api'
 const TIMEOUT_MS = 10000
 
 // Dashboard memeriksa API setiap 5 detik; GPS hanya berubah jika perangkat

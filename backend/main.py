@@ -71,6 +71,10 @@ _DEFAULT_CORS_ORIGINS = [
     "http://127.0.0.1:5173",   # Vite dev server (IP lokal)
     "http://localhost:4173",    # Vite preview build
     "http://127.0.0.1:4173",
+    "http://localhost",         # Capacitor Android WebView
+    "https://localhost",        # Capacitor WebView (HTTPS scheme)
+    "capacitor://localhost",    # Capacitor iOS WebView
+    "ionic://localhost",        # Hybrid WebView fallback
 ]
 _extra_origins = [
     origin.strip()

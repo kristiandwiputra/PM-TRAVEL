@@ -1,0 +1,129 @@
+name: Build NEXUS Mobile Apps (Android & iOS)
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'frontend/**'
+      - '.github/workflows/build-mobile.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  build-android:
+    name: Build Android APK
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Set up Java 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '21'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Accept Android SDK licenses
+        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null 2>&1 || true
+
+      - name: Install frontend dependencies
+        run: npm ci
+
+      - name: Build web bundle for mobile
+        env:
+          VITE_API_ORIGIN: http://13.239.253.8
+        run: npm run build
+
+      - name: Sync Capacitor Android
+        run: npx cap sync android
+
+      - name: Build Debug APK
+        working-directory: frontend/android
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleDebug --no-daemon
+
+      - name: Rename APK artifact
+        working-directory: frontend
+        run: cp android/app/build/outputs/apk/debug/app-debug.apk NEXUS-Android.apk
+
+      - name: Upload NEXUS Android APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: NEXUS-Android-APK
+          path: frontend/NEXUS-Android.apk
+          retention-days: 30
+
+  build-ios:
+    name: Build iOS Unsigned IPA
+    runs-on: macos-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install frontend dependencies
+        run: npm ci
+
+      - name: Build web bundle for mobile
+        env:
+          VITE_API_ORIGIN: http://13.239.253.8
+        run: npm run build
+
+      - name: Sync Capacitor iOS
+        run: npx cap sync ios
+
+      - name: Build unsigned iOS archive
+        working-directory: frontend/ios/App
+        run: |
+          xcodebuild \
+            -project App.xcodeproj \
+            -scheme App \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination "generic/platform=iOS" \
+            -archivePath build/NEXUS.xcarchive \
+            archive \
+            CODE_SIGN_STYLE=Manual \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY=""
+
+      - name: Package unsigned IPA
+        working-directory: frontend/ios/App
+        run: |
+          mkdir -p build/Payload
+          cp -R build/NEXUS.xcarchive/Products/Applications/App.app build/Payload/
+          cd build
+          zip -r ../../../NEXUS-iOS-unsigned.ipa Payload
+
+      - name: Upload NEXUS iOS Unsigned IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: NEXUS-iOS-IPA
+          path: frontend/NEXUS-iOS-unsigned.ipa
+          retention-days: 30
