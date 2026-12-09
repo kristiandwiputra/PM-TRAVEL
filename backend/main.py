@@ -1,5 +1,6 @@
 from datetime import datetime, timezone
 import logging
+import os
 
 from trips_api import router as trips_router
 from public_api import router as public_router
@@ -65,14 +66,20 @@ register_backend_ui(app, tags=OPENAPI_TAGS)
 # ── CORS ─────────────────────────────────────────────────────────────────────
 # Izinkan frontend Vite (dev) dan origin produksi mengakses API ini.
 # Tambahkan origin produksi di sini bila sudah deploy.
+_DEFAULT_CORS_ORIGINS = [
+    "http://localhost:5173",    # Vite dev server (default)
+    "http://127.0.0.1:5173",   # Vite dev server (IP lokal)
+    "http://localhost:4173",    # Vite preview build
+    "http://127.0.0.1:4173",
+]
+_extra_origins = [
+    origin.strip()
+    for origin in os.environ.get("PMTRAVEL_CORS_ORIGINS", "").split(",")
+    if origin.strip()
+]
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=[
-        "http://localhost:5173",    # Vite dev server (default)
-        "http://127.0.0.1:5173",   # Vite dev server (IP lokal)
-        "http://localhost:4173",    # Vite preview build
-        "http://127.0.0.1:4173",
-    ],
+    allow_origins=[*_DEFAULT_CORS_ORIGINS, *_extra_origins],
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],

@@ -5,11 +5,21 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 from sqlalchemy import URL, create_engine
 
 
-ENV_FILE = (
-    Path(os.environ["LOCALAPPDATA"])
-    / "PM-TRAVEL"
-    / "backend.env"
-)
+def _resolve_env_file() -> Path:
+    """Resolve backend env file across Windows (LOCALAPPDATA) and Linux servers."""
+    explicit = os.environ.get("PMTRAVEL_ENV_FILE")
+    if explicit:
+        return Path(explicit)
+    local_app_data = os.environ.get("LOCALAPPDATA")
+    if local_app_data:
+        return Path(local_app_data) / "PM-TRAVEL" / "backend.env"
+    linux_etc = Path("/etc/nexus/backend.env")
+    if linux_etc.exists():
+        return linux_etc
+    return Path(__file__).resolve().parent / ".env"
+
+
+ENV_FILE = _resolve_env_file()
 
 
 class Settings(BaseSettings):
