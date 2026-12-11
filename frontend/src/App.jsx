@@ -16,13 +16,17 @@ import {
 import 'leaflet/dist/leaflet.css'
 import './App.css'
 
-// Titik awal referensi Tanjung Karang (sekitar Stasiun Tanjung Karang).
+// Titik awal referensi Karona Travel (Pasar Tengah, Jl. Kota Raja No. 27, Tanjung Karang).
 // Titik naik resmi kendaraan harus diverifikasi oleh operator di lapangan.
-const routeOrigin = { name: 'Tanjung Karang', position: [-5.40885, 105.26011] }
+const routeOrigin = { name: 'Karona Travel (Tanjung Karang)', position: [-5.4092744, 105.2577497] }
 const defaultTargets = [
-  { name: 'Hajimena', position: [-5.3619361, 105.2253941] },
-  { name: 'Kotabumi', position: [-4.8351362, 104.8962439] },
+  { name: 'Karona Shuttle (Hajimena)', position: [-5.3619361, 105.2253941] },
+  { name: 'Karona Kotabumi', position: [-4.8351362, 104.8962439] },
 ]
+const mapPointLabels = {
+  Hajimena: 'Karona Shuttle (Hajimena)',
+  Kotabumi: 'Karona Kotabumi',
+}
 
 const vehicleIcon = L.divIcon({
   className: 'pm-vehicle-marker',
@@ -98,10 +102,10 @@ const etaReasonText = {
 function formatDurationMinutes(seconds) {
   if (seconds === null || seconds === undefined || !Number.isFinite(Number(seconds))) return 'Belum tersedia'
   const totalMin = Math.max(0, Math.round(Number(seconds) / 60))
-  if (totalMin < 60) return `± ${totalMin} menit`
+  if (totalMin < 60) return `${totalMin} menit`
   const jam = Math.floor(totalMin / 60)
   const sisa = totalMin % 60
-  return sisa > 0 ? `± ${jam} jam ${sisa} mnt` : `± ${jam} jam`
+  return sisa > 0 ? `${jam} jam ${sisa} mnt` : `${jam} jam`
 }
 
 function formatClockWIB(value) {
@@ -635,22 +639,25 @@ function LiveMap({ vehicles, selectedVehicle, focusKey, targets, onCenter, child
           />
           <MapResizeSync trigger={isFullscreen} />
           <FitRoute points={points} />
-          {points.map((point, index) => (
-            <CircleMarker
-              key={`${point.name}-${index}`}
-              center={point.position}
-              radius={index === 0 ? 8 : 7}
-              pathOptions={{
-                color: index === 0 ? '#c86b2f' : '#1e6b52',
-                fillColor: index === 0 ? '#ff9a47' : '#4bb38c',
-                fillOpacity: 0.85,
-                weight: 2,
-              }}
-            >
-              <Tooltip direction="top" offset={[0, -8]}>{point.name}</Tooltip>
-              <Popup>{index === 0 ? 'Titik awal referensi' : 'Titik singgah rute'}: {point.name}</Popup>
-            </CircleMarker>
-          ))}
+          {points.map((point, index) => {
+            const label = mapPointLabels[point.name] ?? point.name
+            return (
+              <CircleMarker
+                key={`${point.name}-${index}`}
+                center={point.position}
+                radius={index === 0 ? 8 : 7}
+                pathOptions={{
+                  color: index === 0 ? '#c86b2f' : '#1e6b52',
+                  fillColor: index === 0 ? '#ff9a47' : '#4bb38c',
+                  fillOpacity: 0.85,
+                  weight: 2,
+                }}
+              >
+                <Tooltip direction="top" offset={[0, -8]}>{label}</Tooltip>
+                <Popup>{index === 0 ? 'Pool awal Karona' : 'Titik singgah Karona'}: {label}</Popup>
+              </CircleMarker>
+            )
+          })}
           {vehicles.filter((vehicle) => vehicle.position).map((vehicle) => (
             <AnimatedVehicleMarker key={vehicle.id} vehicle={vehicle} icon={vehicleIcon} />
           ))}
@@ -690,15 +697,16 @@ function Dashboard({ data, sync, onRefresh, onNavigate, search, setSearch, filte
   const activeEtaTarget = activeVehicleTrip?.targets?.find(
     (target) => target.eta && target.eta.status !== 'unavailable' && target.eta.predicted_duration_seconds != null,
   ) ?? null
+  const etaMinutesOnly = activeEtaTarget
+    ? Math.max(0, Math.round(Number(activeEtaTarget.eta.predicted_duration_seconds) / 60))
+    : null
   const etaStatValue = sync.loading
     ? '—'
-    : activeEtaTarget
-      ? formatDurationMinutes(activeEtaTarget.eta.predicted_duration_seconds)
-      : activeVehicleTrip
-        ? 'Menunggu GPS'
-        : '—'
+    : etaMinutesOnly !== null
+      ? etaMinutesOnly
+      : '—'
   const etaStatDetail = activeEtaTarget
-    ? `Ke ${activeEtaTarget.name} • ${formatClockWIB(activeEtaTarget.eta.predicted_arrival_at) ?? 'Aktif'}`
+    ? `menit ke ${activeEtaTarget.name} • ${formatClockWIB(activeEtaTarget.eta.predicted_arrival_at) ?? 'Aktif'}`
     : activeVehicleTrip
       ? 'Menunggu sinyal GPS terbaru'
       : 'Tampil saat perjalanan dimulai'
