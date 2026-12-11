@@ -60,11 +60,11 @@ async function request(path, { token, method = 'GET', body, form = false } = {})
   }
 }
 
-export async function login(email, password) {
-  // Sesuai OpenAPI PM_10: LoginRequest = { email, password } (application/json).
+export async function login(email, password, { remember = false } = {}) {
+  // Sesuai OpenAPI PM_10: LoginRequest = { email, password, remember } (application/json).
   const response = await request('/auth/login', {
     method: 'POST',
-    body: { email, password },
+    body: { email, password, remember: Boolean(remember) },
   })
   const token = response?.access_token ?? response?.token
   if (typeof token !== 'string' || !token) {

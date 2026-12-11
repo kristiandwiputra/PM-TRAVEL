@@ -23,6 +23,7 @@ hasher = PasswordHash.recommended()
 
 ALGORITHM = "HS256"
 TOKEN_MINUTES = 30
+REMEMBER_TOKEN_MINUTES = 60 * 24 * 365
 ISSUER = "pmtravel"
 ALLOWED_ROLES = {"operator", "admin"}
 
@@ -32,6 +33,7 @@ DUMMY_HASH = hasher.hash("dummy-password-for-timing")
 class LoginRequest(RequestModel):
     email: str = Field(min_length=3, max_length=255)
     password: str = Field(min_length=1)
+    remember: bool = False
 
 
 class TokenResponse(BaseModel):
@@ -85,13 +87,14 @@ def login(payload: LoginRequest):
         )
 
     now = datetime.now(timezone.utc)
+    ttl_minutes = REMEMBER_TOKEN_MINUTES if payload.remember else TOKEN_MINUTES
 
     token = jwt.encode(
         {
             "sub": user["id"],
             "iss": ISSUER,
             "iat": now,
-            "exp": now + timedelta(minutes=TOKEN_MINUTES),
+            "exp": now + timedelta(minutes=ttl_minutes),
         },
         get_jwt_secret(),
         algorithm=ALGORITHM,

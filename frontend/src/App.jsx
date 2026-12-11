@@ -1806,9 +1806,56 @@ function PassengerTrackPage({ code, onBack }) {
   )
 }
 
+const AUTH_STORAGE_KEYS = {
+  token: 'nexus_auth_token',
+  profile: 'nexus_auth_profile',
+  email: 'nexus_remember_email',
+  remember: 'nexus_remember_me',
+}
+
+function readStorage(key) {
+  try {
+    return window.localStorage.getItem(key)
+  } catch {
+    return null
+  }
+}
+
+function writeStorage(key, value) {
+  try {
+    window.localStorage.setItem(key, value)
+  } catch {
+    // Abaikan bila penyimpanan lokal diblokir browser/WebView.
+  }
+}
+
+function removeStorage(key) {
+  try {
+    window.localStorage.removeItem(key)
+  } catch {
+    // Abaikan bila penyimpanan lokal diblokir browser/WebView.
+  }
+}
+
+function readStoredProfile() {
+  const raw = readStorage(AUTH_STORAGE_KEYS.profile)
+  if (!raw) return null
+  try {
+    return JSON.parse(raw)
+  } catch {
+    return null
+  }
+}
+
+function clearSavedSession() {
+  removeStorage(AUTH_STORAGE_KEYS.token)
+  removeStorage(AUTH_STORAGE_KEYS.profile)
+}
+
 function LoginPage({ onLogin, busy, error, onTrackTrip }) {
   const [mode, setMode] = useState('operator')
-  const [email, setEmail] = useState('')
+  const [rememberMe, setRememberMe] = useState(() => readStorage(AUTH_STORAGE_KEYS.remember) !== '0')
+  const [email, setEmail] = useState(() => readStorage(AUTH_STORAGE_KEYS.email) || '')
   const [password, setPassword] = useState('')
   const [showPassword, setShowPassword] = useState(false)
   const [tripCode, setTripCode] = useState('')
@@ -1816,7 +1863,7 @@ function LoginPage({ onLogin, busy, error, onTrackTrip }) {
   const submit = (event) => {
     event.preventDefault()
     if (mode === 'operator') {
-      if (!busy && email.trim() && password) onLogin(email.trim(), password)
+      if (!busy && email.trim() && password) onLogin(email.trim(), password, rememberMe)
     } else {
       if (tripCode.trim() && onTrackTrip) onTrackTrip(tripCode.trim())
     }
@@ -1949,6 +1996,16 @@ function LoginPage({ onLogin, busy, error, onTrackTrip }) {
                     </div>
                   </div>
 
+                  <label className="remember-check" htmlFor="login-remember">
+                    <input
+                      id="login-remember"
+                      type="checkbox"
+                      checked={rememberMe}
+                      onChange={(event) => setRememberMe(event.target.checked)}
+                    />
+                    <span>Ingat akun saya selalu</span>
+                  </label>
+
                   {error && (
                     <div id="login-error" className="login-error" role="alert">
                       <AlertTriangle size={17} />
@@ -2034,8 +2091,8 @@ function App() {
     const params = new URLSearchParams(window.location.search)
     return params.get('trip') || params.get('code') || ''
   })
-  const [token, setToken] = useState(null)
-  const [profile, setProfile] = useState(null)
+  const [token, setToken] = useState(() => readStorage(AUTH_STORAGE_KEYS.token) || null)
+  const [profile, setProfile] = useState(() => readStoredProfile())
   const [loginBusy, setLoginBusy] = useState(false)
   const [loginError, setLoginError] = useState('')
   const [page, setPage] = useState('Dashboard')
@@ -2068,6 +2125,15 @@ function App() {
       inFlight = true
       try {
         const payload = await loadDashboard(token)
+        if (!profile) {
+          const user = await getProfile(token).catch(() => null)
+          if (!disposed && user) {
+            setProfile(user)
+            if (readStorage(AUTH_STORAGE_KEYS.remember) !== '0') {
+              writeStorage(AUTH_STORAGE_KEYS.profile, JSON.stringify(user))
+            }
+          }
+        }
         if (!disposed) {
           setData(payload)
           setSync({ connected: true, loading: false, error: '' })
@@ -2075,6 +2141,7 @@ function App() {
       } catch (error) {
         if (!disposed) {
           if (error instanceof ApiError && error.status === 401) {
+            clearSavedSession()
             setToken(null)
             setProfile(null)
             setData(emptyData)
@@ -2091,14 +2158,23 @@ function App() {
     void refresh()
     const interval = setInterval(refresh, REFRESH_INTERVAL_MS)
     return () => { disposed = true; clearInterval(interval) }
-  }, [token, refreshKey])
+  }, [token, profile, refreshKey])
 
-  const handleLogin = async (email, password) => {
+  const handleLogin = async (email, password, remember = true) => {
     setLoginBusy(true)
     setLoginError('')
     try {
-      const freshToken = await login(email, password)
+      const freshToken = await login(email, password, { remember })
       const user = await getProfile(freshToken)
+      writeStorage(AUTH_STORAGE_KEYS.remember, remember ? '1' : '0')
+      if (remember) {
+        writeStorage(AUTH_STORAGE_KEYS.token, freshToken)
+        writeStorage(AUTH_STORAGE_KEYS.profile, JSON.stringify(user))
+        writeStorage(AUTH_STORAGE_KEYS.email, email)
+      } else {
+        clearSavedSession()
+        removeStorage(AUTH_STORAGE_KEYS.email)
+      }
       setProfile(user)
       setPage('Dashboard')
       setMenuOpen(false)
@@ -2151,7 +2227,7 @@ function App() {
           <button type="button" className="icon-button" aria-label="Bantuan" onClick={() => navigate('Pengaturan')}><CircleHelp size={20} /></button>
           <span className="header-divider" />
           <div className="user-chip"><span className="avatar">{(profile?.email ?? 'P').slice(0, 1).toUpperCase()}</span><span><strong>{profile?.role === 'admin' ? 'Administrator' : 'Operator'}</strong><small title={profile?.email}>{profile?.email}</small></span></div>
-          <button className="logout-button" type="button" aria-label="Keluar dari akun" onClick={() => { setToken(null); setProfile(null); setData(emptyData); setLoginError(''); setMenuOpen(false) }}><LogOut size={16} /> Keluar</button>
+          <button className="logout-button" type="button" aria-label="Keluar dari akun" onClick={() => { clearSavedSession(); setToken(null); setProfile(null); setData(emptyData); setLoginError(''); setMenuOpen(false) }}><LogOut size={16} /> Keluar</button>
           <button id="navigation-toggle" type="button" className="mobile-menu-button" aria-label={menuOpen ? 'Tutup navigasi' : 'Buka navigasi'} aria-expanded={menuOpen} aria-controls="main-navigation" onClick={() => setMenuOpen((value) => !value)}>
             {menuOpen ? <X size={23} /> : <Menu size={23} />}
           </button>
