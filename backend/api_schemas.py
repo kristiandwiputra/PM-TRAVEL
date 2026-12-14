@@ -8,6 +8,7 @@ from pydantic import BaseModel, ConfigDict, Field
 TripStatus = Literal['planned', 'active', 'completed', 'canceled']
 LocationStatus = Literal['fresh', 'stale', 'no_update', 'no_location', 'invalid_timestamp']
 GpsStatus = Literal['valid', 'invalid', 'no_data']
+AgencyBranch = Literal['Rajabasa', 'Tanjung Karang', 'Hajimena', 'Kotabumi']
 
 
 class RequestModel(BaseModel):
@@ -43,6 +44,62 @@ class UserProfile(BaseModel):
     id: UUID
     email: str
     role: Literal['operator', 'admin']
+
+
+class SessionUserResponse(UserProfile):
+    full_name: str
+    agency_branch: str | None = None
+    is_active: bool = True
+
+
+class AdminOperatorSummary(BaseModel):
+    id: UUID
+    full_name: str
+    email: str
+    role: Literal['operator', 'admin']
+    agency_branch: str | None = None
+    is_active: bool
+    suspended_reason: str | None = None
+    created_at: datetime
+    updated_at: datetime | None = None
+    active_trips_count: int = 0
+    total_trips_count: int = 0
+
+
+class AdminOperatorCreateRequest(RequestModel):
+    full_name: str = Field(min_length=2, max_length=120)
+    email: str = Field(min_length=4, max_length=255)
+    password: str = Field(min_length=6, max_length=128)
+    agency_branch: AgencyBranch
+    role: Literal['operator', 'admin'] = 'operator'
+
+
+class AdminOperatorStatusRequest(RequestModel):
+    is_active: bool
+    reason: str | None = Field(default=None, max_length=255)
+
+
+class AdminOperatorBranchRequest(RequestModel):
+    agency_branch: AgencyBranch
+
+
+class AdminOperatorPasswordRequest(RequestModel):
+    new_password: str = Field(min_length=6, max_length=128)
+
+
+class AdminActivityItem(BaseModel):
+    trip_id: str
+    plate_number: str
+    status: TripStatus
+    eta_route_direction: str | None = None
+    agency_branch: str | None = None
+    passenger_count: int = 0
+    scheduled_departure_at: datetime | None = None
+    started_at: datetime | None = None
+    ended_at: datetime | None = None
+    operator_email: str | None = None
+    operator_name: str | None = None
+    operator_active: bool | None = None
 
 
 class VehicleResponse(BaseModel):
@@ -95,6 +152,11 @@ class TripSummary(BaseModel):
     started_at: datetime | None
     ended_at: datetime | None
     arrived_hajimena_at: datetime | None
+    eta_route_direction: str | None = None
+    scheduled_departure_at: datetime | None = None
+    agency_branch: str | None = None
+    passenger_count: int = 0
+    has_public_code: bool = False
 
 
 class PassengerPosition(BaseModel):
@@ -179,14 +241,37 @@ class TripDistance(BaseModel):
     unit: Literal['meter']
 
 
+class PassengerTwoWayETA(BaseModel):
+    origin: str | None = None
+    destination: str | None = None
+    route_direction: str | None = None
+    predicted_remaining_seconds: float | None = None
+    predicted_remaining_minutes: float | None = None
+    estimated_arrival_time: datetime | None = None
+    gps_observed_at: datetime | None = None
+    gps_age_seconds: float | None = None
+    prediction_generated_at: datetime
+    eta_status: Literal['available', 'delayed', 'offline', 'invalid_gps',
+                        'no_active_trip', 'unsupported_route', 'unavailable', 'arrived', 'error']
+    message: str
+
+
 class PassengerTripResponse(BaseModel):
-    status: Literal['active']
+    status: Literal['planned', 'active']
+    plate_number: str | None = None
+    vehicle_name: str | None = None
+    agency_branch: str | None = None
+    scheduled_departure_at: datetime | None = None
     started_at: datetime | None
     ended_at: datetime | None
     arrived_hajimena_at: datetime | None
+    eta_route_direction: str | None = None
+    origin: str | None = None
+    destination: str | None = None
     position: PassengerPosition
     targets: list[PassengerTarget]
     distance: TripDistance
+    two_way_eta: PassengerTwoWayETA | None = None
 
 
 class OperatorTripResponse(BaseModel):
@@ -198,6 +283,11 @@ class OperatorTripResponse(BaseModel):
     started_at: datetime | None
     ended_at: datetime | None
     arrived_hajimena_at: datetime | None
+    eta_route_direction: str | None = None
+    scheduled_departure_at: datetime | None = None
+    agency_branch: str | None = None
+    passenger_count: int = 0
+    has_public_code: bool = False
     position: OperatorPosition
     targets: list[OperatorTarget]
     distance: TripDistance
@@ -207,14 +297,26 @@ class TripCreatedResponse(BaseModel):
     trip_id: str
     vehicle_id: UUID
     status: Literal['planned']
+    scheduled_departure_at: datetime | None = None
+    agency_branch: str | None = None
+    passenger_count: int = 0
     message: str
 
 
 class TripStartedResponse(BaseModel):
     trip_id: str
     status: Literal['active']
-    public_code: str = Field(description='Kode acak 192-bit; hanya dikembalikan saat mulai. Simpan seperti kunci akses.')
+    public_code: str = Field(description='Kode acak 6 digit untuk penumpang.')
     public_path: str
+    warning: str
+
+
+class PublicCodeIssuedResponse(BaseModel):
+    trip_id: str
+    status: TripStatus
+    public_code: str = Field(description='Kode acak 6 digit untuk pelacakan penumpang.')
+    public_path: str
+    scheduled_departure_at: datetime | None = None
     warning: str
 
 

@@ -4,6 +4,7 @@ import os
 
 from trips_api import router as trips_router
 from public_api import router as public_router
+from admin_api import router as admin_router
 from route_targets_api import router as route_targets_router
 from devices_api import router as devices_router
 from vehicles_api import router as vehicles_router
@@ -37,6 +38,7 @@ OPENAPI_TAGS = [
     {'name': 'Route Targets', 'description': 'Konfigurasi dua target untuk trip berikutnya.'},
     {'name': 'Trips', 'description': 'Siklus perjalanan, snapshot target, jarak, dan riwayat GPS internal.'},
     {'name': 'Passenger', 'description': 'Ringkasan aktif melalui kode publik, tanpa ID internal.'},
+    {'name': 'Admin', 'description': 'Kantor pusat (Rajabasa): kelola akun operator, blokir akses, dan pantau aktivitas agen.'},
     {'name': 'ETA', 'description': 'Status model ETA (PM_14/PM_15) dan kalibrasi otomatis dari perjalanan lokal.'},
 ]
 
@@ -109,6 +111,7 @@ app.include_router(devices_router)
 app.include_router(route_targets_router)
 app.include_router(trips_router)
 app.include_router(public_router)
+app.include_router(admin_router)
 
 @app.get("/health", tags=["Health"], response_model=HealthResponse,
          summary="Periksa proses API tanpa menghubungi database")

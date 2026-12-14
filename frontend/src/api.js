@@ -95,6 +95,63 @@ export function getProfile(token) {
   return request('/auth/me', { token })
 }
 
+export async function getProfileDetail(token) {
+  try {
+    return await request('/auth/me/detail', { token })
+  } catch (error) {
+    if (error instanceof ApiError && error.status === 404) {
+      return getProfile(token)
+    }
+    throw error
+  }
+}
+
+export function listOperators(token) {
+  return request('/admin/operators', { token })
+}
+
+export function createOperator(token, { fullName, email, password, agencyBranch, role = 'operator' }) {
+  return request('/admin/operators', {
+    token,
+    method: 'POST',
+    body: {
+      full_name: fullName,
+      email,
+      password,
+      agency_branch: agencyBranch,
+      role,
+    },
+  })
+}
+
+export function setOperatorStatus(token, userId, { isActive, reason = null }) {
+  return request('/admin/operators/' + encodeURIComponent(userId) + '/status', {
+    token,
+    method: 'PATCH',
+    body: { is_active: Boolean(isActive), reason: reason || null },
+  })
+}
+
+export function setOperatorBranch(token, userId, agencyBranch) {
+  return request('/admin/operators/' + encodeURIComponent(userId) + '/branch', {
+    token,
+    method: 'PATCH',
+    body: { agency_branch: agencyBranch },
+  })
+}
+
+export function resetOperatorPassword(token, userId, newPassword) {
+  return request('/admin/operators/' + encodeURIComponent(userId) + '/reset-password', {
+    token,
+    method: 'POST',
+    body: { new_password: newPassword },
+  })
+}
+
+export function listAdminActivity(token, limit = 40) {
+  return request('/admin/activity?limit=' + encodeURIComponent(String(limit)), { token })
+}
+
 function asList(value, names) {
   if (Array.isArray(value)) return value
   for (const name of [...names, 'items', 'results', 'data']) {
@@ -201,6 +258,10 @@ function normalizeTrip(raw) {
     endedAt: raw.ended_at ?? null,
     arrivedHajimenaAt: raw.arrived_hajimena_at ?? null,
     etaRouteDirection: raw.eta_route_direction ?? raw.route_direction ?? null,
+    scheduledDepartureAt: raw.scheduled_departure_at ?? null,
+    agencyBranch: raw.agency_branch ?? null,
+    passengerCount: numeric(raw.passenger_count) ?? 0,
+    hasPublicCode: Boolean(raw.has_public_code),
     eta: raw.eta_prediction ?? raw.eta ?? null,
     targets: Array.isArray(raw.targets) ? raw.targets : [],
   }
@@ -332,6 +393,10 @@ export async function listTrips(token, { status, limit = 20, offset = 0 } = {}) 
     ended_at: trip.ended_at ?? null,
     arrived_hajimena_at: trip.arrived_hajimena_at ?? null,
     eta_route_direction: trip.eta_route_direction ?? trip.route_direction ?? null,
+    scheduled_departure_at: trip.scheduled_departure_at ?? null,
+    agency_branch: trip.agency_branch ?? null,
+    passenger_count: Number(trip.passenger_count ?? 0),
+    has_public_code: Boolean(trip.has_public_code),
   }))
 }
 
@@ -352,12 +417,34 @@ export async function getTripEta(token, tripId, { signal } = {}) {
   return result
 }
 
-export function createTrip(token, vehicleId, { etaRouteDirection = null } = {}) {
+export function createTrip(token, vehicleId, {
+  etaRouteDirection = null,
+  scheduledDepartureAt = null,
+  agencyBranch = null,
+  passengerCount = null,
+} = {}) {
   const body = { vehicle_id: vehicleId }
   if (etaRouteDirection === 'H_to_TK' || etaRouteDirection === 'TK_to_H') {
     body.eta_route_direction = etaRouteDirection
   }
+  if (scheduledDepartureAt) body.scheduled_departure_at = scheduledDepartureAt
+  if (agencyBranch) body.agency_branch = agencyBranch
+  if (passengerCount !== null && passengerCount !== undefined && Number.isFinite(Number(passengerCount)) && Number(passengerCount) >= 0) {
+    body.passenger_count = Math.floor(Number(passengerCount))
+  }
   return request('/trips/', { token, method: 'POST', body })
+}
+
+export function updateTripSchedule(token, tripId, { scheduledDepartureAt, agencyBranch, passengerCount }) {
+  const body = {}
+  if (scheduledDepartureAt !== undefined) body.scheduled_departure_at = scheduledDepartureAt || null
+  if (agencyBranch !== undefined) body.agency_branch = agencyBranch || null
+  if (passengerCount !== undefined) body.passenger_count = Math.max(0, Math.floor(Number(passengerCount) || 0))
+  return request('/trips/' + encodeURIComponent(tripId), { token, method: 'PATCH', body })
+}
+
+export function issuePublicCode(token, tripId) {
+  return request('/trips/' + encodeURIComponent(tripId) + '/public-code', { token, method: 'POST' })
 }
 
 export function startTrip(token, tripId) {

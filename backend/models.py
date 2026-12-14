@@ -38,11 +38,18 @@ class User(Base):
     email = mapped_column(String(255), unique=True, nullable=False)
     password_hash = mapped_column(String(255), nullable=False)
     role = mapped_column(String(30), nullable=False)
+    is_active = mapped_column(Boolean, nullable=False, server_default=text("TRUE"))
+    agency_branch = mapped_column(String(40), nullable=True)
+    suspended_reason = mapped_column(String(255), nullable=True)
 
     created_at = mapped_column(
         DateTime(timezone=True),
         nullable=False,
         server_default=func.now(),
+    )
+    updated_at = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
     )
 
 
@@ -128,6 +135,9 @@ class Trip(Base):
     public_code_hash = mapped_column(String(64), unique=True, nullable=True)
     arrived_hajimena_at = mapped_column(DateTime(timezone=True), nullable=True)
     eta_route_direction = mapped_column(String(12), nullable=True)
+    scheduled_departure_at = mapped_column(DateTime(timezone=True), nullable=True)
+    agency_branch = mapped_column(String(40), nullable=True)
+    passenger_count = mapped_column(Integer, nullable=False, server_default=text("0"))
 
     started_at = mapped_column(
         DateTime(timezone=True),

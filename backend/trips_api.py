@@ -1,6 +1,5 @@
 """PM_10 operator/admin API. Protected by user role AND resource ownership."""
 import hashlib
-import math
 import logging
 import secrets
 from datetime import datetime, timezone
@@ -8,118 +7,57 @@ from uuid import UUID, uuid4
 from typing import Literal
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query
+from pydantic import Field
 from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 from auth import can_view_shared_fleet, require_roles
 from database import engine
 from eta_trainer import retrain_from_completed_trips
-from trip_core import iso, owned_trip, trip_view
-from eta_two_way import models as two_way_models, predict as predict_two_way
+from trip_core import compute_trip_two_way_eta, iso, owned_trip, trip_view
 from api_schemas import (
-    GPSHistoryResponse, OperatorTripResponse, PROTECTED_RESPONSES, RequestModel,
-    TripArrivalResponse, TripCreatedResponse, TripEndedResponse,
-    TripStartedResponse, TripStatus, TripSummary, TwoWayETAResponse,
+    AgencyBranch, GPSHistoryResponse, OperatorTripResponse, PROTECTED_RESPONSES,
+    PublicCodeIssuedResponse, RequestModel, TripArrivalResponse, TripCreatedResponse,
+    TripEndedResponse, TripStartedResponse, TripStatus, TripSummary, TwoWayETAResponse,
 )
 
 router = APIRouter(prefix='/api/trips', tags=['Trips'], responses=PROTECTED_RESPONSES)
 logger = logging.getLogger(__name__)
 
 
+def _generate_unique_6digit_code(conn) -> tuple[str, str]:
+    """Generate a unique 6-digit numeric tracking code (100000-999999) and its SHA-256 digest."""
+    for _ in range(25):
+        code = f"{100000 + secrets.randbelow(900000)}"
+        digest = hashlib.sha256(code.encode('utf-8')).hexdigest()
+        exists = conn.execute(
+            text('SELECT 1 FROM trips WHERE public_code_hash = :digest LIMIT 1'),
+            {'digest': digest},
+        ).first()
+        if exists is None:
+            return code, digest
+    raise HTTPException(503, 'Gagal menghasilkan kode 6 digit unik; coba lagi')
+
+
 @router.get('/{trip_id}/eta', response_model=TwoWayETAResponse,
             summary='ETA dua arah dari GPS trip aktif')
 def get_two_way_eta(trip_id: str, user=Depends(require_roles('operator', 'admin'))):
-    now = datetime.now(timezone.utc)
     with engine.connect() as conn:
         trip = owned_trip(conn, trip_id, user)
-        device = conn.execute(text('''SELECT device_id FROM devices
-            WHERE vehicle_id=CAST(:vehicle_id AS uuid) AND is_active=TRUE
-            ORDER BY device_id LIMIT 1'''), {'vehicle_id': trip['vehicle_id']}).scalar()
-        route = trip['eta_route_direction']
-        names = {'H_to_TK': ('Hajimena', 'Tanjung Karang'),
-                 'TK_to_H': ('Tanjung Karang', 'Hajimena')}
-        origin, destination = names.get(route, (None, None))
-        response = {'device_id': device, 'trip_id': trip_id, 'origin': origin,
-                    'destination': destination, 'route_direction': route,
-                    'predicted_remaining_seconds': None, 'predicted_remaining_minutes': None,
-                    'estimated_arrival_time': None, 'model_name': None, 'model_version': None,
-                    'gps_observed_at': None, 'gps_received_at': None, 'gps_age_seconds': None,
-                    'prediction_generated_at': iso(now), 'eta_status': 'unavailable',
-                    'message': ''}
-        if route not in names:
-            response.update(eta_status='unsupported_route', message='Rute belum didukung model dua arah')
-            return response
-        if trip['status'] == 'completed':
-            response.update(eta_status='arrived', message='Perjalanan telah diselesaikan operator')
-            return response
-        if trip['status'] != 'active' or trip['started_at'] is None:
-            response.update(eta_status='no_active_trip', message='Perjalanan belum aktif')
-            return response
-        if device is None:
-            response.update(message='Tidak ada perangkat aktif pada kendaraan')
-            return response
-        rows = conn.execute(text('''SELECT p.message_id, p.observed_at, p.received_at,
-                   p.latitude, p.longitude, p.speed_kmh, p.gps_valid
-            FROM gps_positions p WHERE p.trip_id=:trip_id AND p.device_id=:device_id
-              AND p.observed_at >= :started_at AND p.observed_at <= :now
-              AND p.received_at <= :now
-            ORDER BY p.received_at ASC, p.id ASC'''),
-            {'trip_id': trip_id, 'device_id': device,
-             'started_at': trip['started_at'], 'now': now}).mappings().all()
-    if not rows:
-        response.update(message='Belum ada GPS untuk perjalanan aktif')
-        return response
-    # A buffered old packet must never replace a newer position.
-    latest = max(rows, key=lambda r: (r['observed_at'], r['received_at']))
-    response.update(gps_observed_at=iso(latest['observed_at']),
-                    gps_received_at=iso(latest['received_at']))
-    age = max(0.0, (now-latest['observed_at']).total_seconds())
-    response['gps_age_seconds'] = round(age, 1)
-    if age > 60:
-        response.update(eta_status='offline', message='GPS lebih dari 60 detik; ETA tidak tersedia')
-        return response
-    if (not latest['gps_valid'] or latest['latitude'] is None or latest['longitude'] is None
-            or latest['speed_kmh'] is None
-            or not all(math.isfinite(float(latest[k])) for k in ('latitude', 'longitude', 'speed_kmh'))
-            or not (-90 <= float(latest['latitude']) <= 90 and -180 <= float(latest['longitude']) <= 180)
-            or float(latest['speed_kmh']) < 0):
-        response.update(eta_status='invalid_gps', message='GPS terbaru tidak valid')
-        return response
-    seen_ids = set()
-    history = []
-    for row in rows:
-        if row['message_id'] in seen_ids:
-            continue
-        seen_ids.add(row['message_id'])
-        if (row['observed_at'] > latest['observed_at']
-                or row['received_at'] > latest['received_at']
-                or not row['gps_valid']):
-            continue
-        if row['latitude'] is None or row['longitude'] is None or row['speed_kmh'] is None:
-            continue
-        history.append(dict(row))
-    # The latest observation can be buffered and arrive out of order. Preserve
-    # only historical observations up to it, then compute its current snapshot.
-    history = [r for r in history if r['observed_at'] <= latest['observed_at']]
-    history.sort(key=lambda r: (r['received_at'], r['observed_at']))
-    if history[-1]['message_id'] != latest['message_id']:
-        history = [r for r in history if r['observed_at'] < latest['observed_at']] + [dict(latest)]
-    try:
-        result = predict_two_way(history, trip['started_at'], route, now)
-    except Exception:
-        logger.exception('ETA inference failed for trip %s', trip_id)
-        response.update(eta_status='error', message='Prediksi ETA sementara gagal; coba lagi')
-        return response
-    response.update({k: result[k] for k in ('predicted_remaining_seconds', 'estimated_arrival_time',
-                                            'gps_age_seconds', 'model_name', 'model_version')})
-    response['predicted_remaining_minutes'] = round(result['predicted_remaining_seconds']/60, 2)
-    response['eta_status'] = 'delayed' if age > 30 else 'available'
-    response['message'] = 'GPS terlambat; ETA dikoreksi usia data' if age > 30 else 'ETA tersedia'
-    return response
+        return compute_trip_two_way_eta(conn, trip, include_internal=True)
 
 
 class TripCreate(RequestModel):
     vehicle_id: UUID
     eta_route_direction: Literal['H_to_TK', 'TK_to_H'] | None = None
+    scheduled_departure_at: datetime | None = None
+    agency_branch: AgencyBranch | None = None
+    passenger_count: int = Field(default=0, ge=0, le=100)
+
+
+class TripScheduleUpdate(RequestModel):
+    scheduled_departure_at: datetime | None = None
+    agency_branch: AgencyBranch | None = None
+    passenger_count: int | None = Field(default=None, ge=0, le=100)
 
 
 def require_vehicle(conn, vehicle_id, user, for_update=False):
@@ -140,6 +78,7 @@ def require_vehicle(conn, vehicle_id, user, for_update=False):
              summary='Buat trip planned dan salin kedua target')
 def create_trip(payload: TripCreate, user=Depends(require_roles('operator', 'admin'))):
     trip_id = 'TRIP-' + datetime.now(timezone.utc).strftime('%Y%m%d') + '-' + uuid4().hex[:12].upper()
+    branch = payload.agency_branch or user.get('agency_branch')
     with engine.begin() as conn:
         vehicle = require_vehicle(conn, payload.vehicle_id, user, for_update=True)
         owner_id = vehicle['operator_id'] if user['role']=='admin' and vehicle['operator_id'] else user['id']
@@ -147,15 +86,23 @@ def create_trip(payload: TripCreate, user=Depends(require_roles('operator', 'adm
         if payload.eta_route_direction is None and count != 2:
             raise HTTPException(409, 'Konfigurasi dua target belum lengkap; jalankan migrasi PM_10')
         conn.execute(text('''INSERT INTO trips
-                (trip_id, vehicle_id, operator_id, started_at, status, eta_route_direction)
-                VALUES (:trip_id, CAST(:vehicle_id AS uuid), CAST(:user_id AS uuid), NULL, 'planned', :direction)'''),
+                (trip_id, vehicle_id, operator_id, started_at, status, eta_route_direction,
+                 scheduled_departure_at, agency_branch, passenger_count)
+                VALUES (:trip_id, CAST(:vehicle_id AS uuid), CAST(:user_id AS uuid), NULL, 'planned',
+                        :direction, :scheduled_at, :branch, :passenger_count)'''),
                 {'trip_id': trip_id, 'vehicle_id': str(payload.vehicle_id), 'user_id': owner_id,
-                 'direction': payload.eta_route_direction})
+                 'direction': payload.eta_route_direction,
+                 'scheduled_at': payload.scheduled_departure_at,
+                 'branch': branch,
+                 'passenger_count': payload.passenger_count})
         if payload.eta_route_direction is None:
             conn.execute(text('''INSERT INTO targets (trip_id, name, sequence_no, location)
                 SELECT :trip_id, name, sequence_no, location FROM route_targets
                 WHERE sequence_no IN (1,2) ORDER BY sequence_no'''), {'trip_id': trip_id})
     return {'trip_id': trip_id, 'status': 'planned', 'vehicle_id': str(payload.vehicle_id),
+            'scheduled_departure_at': iso(payload.scheduled_departure_at),
+            'agency_branch': branch,
+            'passenger_count': payload.passenger_count,
             'message': 'Salinan target disimpan untuk perjalanan ini'}
 
 
@@ -174,17 +121,22 @@ def list_trips(status: TripStatus | None = Query(default=None),
         rows = conn.execute(text('''
           SELECT t.trip_id, t.vehicle_id::text AS vehicle_id,
                  v.plate_number, t.status, t.started_at, t.ended_at,
-                 t.arrived_hajimena_at
+                 t.arrived_hajimena_at, t.eta_route_direction,
+                 t.scheduled_departure_at, t.agency_branch, t.passenger_count,
+                 (t.public_code_hash IS NOT NULL) AS has_public_code
           FROM trips t JOIN vehicles v ON v.id=t.vehicle_id
           WHERE (:is_admin OR (t.operator_id=CAST(:user_id AS uuid)
                   AND v.operator_id=CAST(:user_id AS uuid)))
         ''' + status_filter + '''
-          ORDER BY t.started_at DESC NULLS LAST, t.trip_id DESC
+          ORDER BY COALESCE(t.started_at, t.scheduled_departure_at) DESC NULLS LAST, t.trip_id DESC
           LIMIT :limit OFFSET :offset
         '''), params).mappings().all()
     return [{**dict(r), 'started_at':iso(r['started_at']),
              'ended_at':iso(r['ended_at']),
-             'arrived_hajimena_at':iso(r['arrived_hajimena_at'])} for r in rows]
+             'arrived_hajimena_at':iso(r['arrived_hajimena_at']),
+             'scheduled_departure_at':iso(r['scheduled_departure_at']),
+             'passenger_count':int(r['passenger_count'] or 0),
+             'has_public_code':bool(r['has_public_code'])} for r in rows]
 
 
 @router.get('/{trip_id}', response_model=OperatorTripResponse,
@@ -195,11 +147,57 @@ def get_trip(trip_id: str, user=Depends(require_roles('operator','admin'))):
         return trip_view(conn, trip, include_internal=True)
 
 
+@router.patch('/{trip_id}', response_model=OperatorTripResponse,
+              summary='Perbarui jadwal keberangkatan, cabang, atau jumlah penumpang loket')
+def update_trip_schedule(trip_id: str, payload: TripScheduleUpdate,
+                         user=Depends(require_roles('operator', 'admin'))):
+    fields = payload.model_dump(exclude_unset=True)
+    with engine.begin() as conn:
+        trip = owned_trip(conn, trip_id, user, for_update=True)
+        if trip['status'] not in ('planned', 'active'):
+            raise HTTPException(409, 'Jadwal tidak dapat diubah untuk trip yang sudah selesai/dibatalkan')
+        sets = []
+        params = {'trip_id': trip_id}
+        if 'scheduled_departure_at' in fields:
+            sets.append('scheduled_departure_at = :scheduled_at')
+            params['scheduled_at'] = payload.scheduled_departure_at
+        if 'agency_branch' in fields:
+            sets.append('agency_branch = :branch')
+            params['branch'] = payload.agency_branch
+        if 'passenger_count' in fields:
+            sets.append('passenger_count = :pcount')
+            params['pcount'] = payload.passenger_count
+        if sets:
+            conn.execute(text(f"UPDATE trips SET {', '.join(sets)} WHERE trip_id = :trip_id"), params)
+        updated = owned_trip(conn, trip_id, user)
+        return trip_view(conn, updated, include_internal=True)
+
+
+@router.post('/{trip_id}/public-code', response_model=PublicCodeIssuedResponse,
+             summary='Terbitkan kode angka 6 digit untuk pemesanan tiket penumpang')
+def issue_public_code(trip_id: str, user=Depends(require_roles('operator', 'admin'))):
+    with engine.begin() as conn:
+        trip = owned_trip(conn, trip_id, user, for_update=True)
+        if trip['status'] not in ('planned', 'active'):
+            raise HTTPException(409, 'Kode 6 digit hanya dapat dibuat untuk trip terjadwal atau aktif')
+        public_code, digest = _generate_unique_6digit_code(conn)
+        conn.execute(text('UPDATE trips SET public_code_hash = :digest WHERE trip_id = :trip_id'),
+                     {'digest': digest, 'trip_id': trip_id})
+    return {
+        'trip_id': trip_id,
+        'status': trip['status'],
+        'public_code': public_code,
+        'public_path': f'/api/public/trips/{public_code}',
+        'scheduled_departure_at': iso(trip.get('scheduled_departure_at')),
+        'warning': 'Berikan kode 6 digit ini ke penumpang. Kode sebelumnya (jika ada) otomatis diganti dan nonaktif saat trip selesai.',
+    }
+
+
 @router.post('/{trip_id}/start', response_model=TripStartedResponse,
-             summary='Mulai perjalanan dan terbitkan kode publik sekali')
-def start_trip(trip_id: str, user=Depends(require_roles('operator','admin'))):
-    public_code = secrets.token_urlsafe(24)  # 192 bits; returned only once.
-    digest = hashlib.sha256(public_code.encode('utf-8')).hexdigest()
+             summary='Mulai perjalanan dan terbitkan kode publik 6 digit bila belum ada')
+def start_trip(trip_id: str, rotate_code: bool = Query(default=False),
+               user=Depends(require_roles('operator','admin'))):
+    public_code = ''
     try:
         with engine.begin() as conn:
             trip = owned_trip(conn, trip_id, user, for_update=True)
@@ -212,14 +210,27 @@ def start_trip(trip_id: str, user=Depends(require_roles('operator','admin'))):
                 LIMIT 1'''), {'vehicle_id':trip['vehicle_id']}).first()
             if conflict:
                 raise HTTPException(409, 'Kendaraan sudah memiliki trip aktif')
-            conn.execute(text('''UPDATE trips SET status='active', started_at=NOW(),
-                 public_code_hash=:digest, ended_at=NULL, arrived_hajimena_at=NULL
-                 WHERE trip_id=:trip_id'''), {'digest':digest, 'trip_id':trip_id})
+            existing_hash = conn.execute(
+                text('SELECT public_code_hash FROM trips WHERE trip_id = :trip_id'),
+                {'trip_id': trip_id},
+            ).scalar()
+            if existing_hash and not rotate_code:
+                conn.execute(text('''UPDATE trips SET status='active', started_at=NOW(),
+                     ended_at=NULL, arrived_hajimena_at=NULL
+                     WHERE trip_id=:trip_id'''), {'trip_id': trip_id})
+                warning = 'Kode 6 digit yang sudah diterbitkan di loket tetap aktif digunakan.'
+                public_path = ''
+            else:
+                public_code, digest = _generate_unique_6digit_code(conn)
+                conn.execute(text('''UPDATE trips SET status='active', started_at=NOW(),
+                     public_code_hash=:digest, ended_at=NULL, arrived_hajimena_at=NULL
+                     WHERE trip_id=:trip_id'''), {'digest':digest, 'trip_id':trip_id})
+                warning = 'Simpan kode 6 digit ini; bagikan ke penumpang. Kode nonaktif setelah trip selesai.'
+                public_path = f'/api/public/trips/{public_code}'
     except IntegrityError as exc:
         raise HTTPException(409,'Kendaraan sudah memiliki trip aktif') from exc
     return {'trip_id':trip_id, 'status':'active','public_code':public_code,
-            'public_path':f'/api/public/trips/{public_code}',
-            'warning':'Simpan kode ini; tidak bisa dibaca ulang. Kode nonaktif setelah trip selesai.'}
+            'public_path':public_path, 'warning':warning}
 
 
 @router.post('/{trip_id}/arrive-hajimena', response_model=TripArrivalResponse,

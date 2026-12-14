@@ -2,16 +2,18 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import gsap from 'gsap'
 import {
   Activity, AlertTriangle, ArrowRight, ArrowUpRight, Ban, BusFront, Check, CheckCircle2, ChevronDown, ChevronUp, CircleHelp, Clock3,
-  Compass, Copy, Eye, EyeOff, FileText, Gauge, LayoutDashboard, ListFilter, LoaderCircle, LockKeyhole, LogOut, Mail, MapPin,
-  Maximize2, Menu, Minimize2, Navigation, Play, Plus, RadioTower, RefreshCw, Route, Search, Settings2, ShieldAlert, ShieldCheck, WifiOff, X, Zap,
+  Compass, Copy, Eye, EyeOff, FileText, Gauge, KeyRound, LayoutDashboard, ListFilter, LoaderCircle, LockKeyhole, LogOut, Mail, MapPin,
+  Maximize2, Menu, Minimize2, Navigation, Play, Plus, RadioTower, RefreshCw, Route, Search, Settings2, ShieldAlert, ShieldCheck, Ticket,
+  UserCheck, UserPlus, Users, UserX, WifiOff, X, Zap,
 } from 'lucide-react'
 import { motion, AnimatePresence } from 'motion/react'
 import { CircleMarker, MapContainer, Marker, Polyline, Popup, TileLayer, Tooltip, useMap } from 'react-leaflet'
 import L from 'leaflet'
 import {
-  ApiError, ETA_POLL_INTERVAL_MS, arriveHajimena, cancelTrip, completeTrip, createTrip,
-  extractTripCode, getProfile, getPublicTrip, getTrip, getTripEta, getTripPositions,
-  listTrips, loadDashboard, login, REFRESH_INTERVAL_MS, startTrip,
+  ApiError, ETA_POLL_INTERVAL_MS, arriveHajimena, cancelTrip, completeTrip, createOperator, createTrip,
+  extractTripCode, getProfileDetail, getPublicTrip, getTrip, getTripEta, getTripPositions,
+  issuePublicCode, listAdminActivity, listOperators, listTrips, loadDashboard, login, REFRESH_INTERVAL_MS,
+  resetOperatorPassword, setOperatorBranch, setOperatorStatus, startTrip, updateTripSchedule,
 } from './api'
 import 'leaflet/dist/leaflet.css'
 import './App.css'
@@ -182,13 +184,33 @@ function useRoadNavigationRoute({ active, startPos, destinationPos, fallbackCoor
   return { coordinates: fallback, distanceMeters: null }
 }
 
-const navigation = [
+const AGENCY_BRANCHES = ['Tanjung Karang', 'Hajimena', 'Kotabumi', 'Rajabasa']
+
+function toWibInputValue(value) {
+  const date = value ? new Date(value) : new Date(Date.now() + 30 * 60000)
+  if (Number.isNaN(date.getTime())) return ''
+  const wibMs = date.getTime() + 7 * 3600000
+  return new Date(wibMs).toISOString().slice(0, 16)
+}
+
+function fromWibInputValue(str) {
+  if (!str) return null
+  const date = new Date(`${str}:00+07:00`)
+  return Number.isNaN(date.getTime()) ? null : date.toISOString()
+}
+
+const baseNavigation = [
   { name: 'Dashboard', icon: LayoutDashboard },
   { name: 'Pemantauan', icon: MapPin },
   { name: 'Kendaraan', icon: BusFront },
   { name: 'Perjalanan', icon: Route },
+  { name: 'Kelola Operator', icon: Users, adminOnly: true },
   { name: 'Pengaturan', icon: Settings2 },
 ]
+
+function navigationForRole(role) {
+  return baseNavigation.filter((item) => !item.adminOnly || role === 'admin')
+}
 
 const statusText = {
   fresh: 'GPS segar',
@@ -1633,10 +1655,10 @@ function Dashboard({ data, sync, token, onRefresh, onNavigate, onUnauthorized, s
   )
 }
 
-function BottomTabBar({ activePage, onNavigate }) {
+function BottomTabBar({ activePage, onNavigate, items }) {
   return (
     <nav className="bottom-tab-bar" aria-label="Navigasi cepat ponsel">
-      {navigation.map(({ name, icon: Icon }) => {
+      {items.map(({ name, icon: Icon }) => {
         const isActive = activePage === name
         return (
           <motion.button
@@ -1657,11 +1679,353 @@ function BottomTabBar({ activePage, onNavigate }) {
             <span className="bottom-tab-icon-wrap">
               <Icon size={18} />
             </span>
-            <span className="bottom-tab-label">{name}</span>
+            <span className="bottom-tab-label">{name === 'Kelola Operator' ? 'Operator' : name}</span>
           </motion.button>
         )
       })}
     </nav>
+  )
+}
+
+function AdminOperatorsPage({ token, currentUserId, onUnauthorized }) {
+  const [operators, setOperators] = useState([])
+  const [activities, setActivities] = useState([])
+  const [loading, setLoading] = useState(true)
+  const [busyId, setBusyId] = useState('')
+  const [error, setError] = useState('')
+  const [notice, setNotice] = useState('')
+  const [fullName, setFullName] = useState('')
+  const [email, setEmail] = useState('')
+  const [password, setPassword] = useState('')
+  const [branch, setBranch] = useState('Tanjung Karang')
+  const [creating, setCreating] = useState(false)
+  const [refreshTick, setRefreshTick] = useState(0)
+
+  const handleAuthOrError = (err, fallbackMsg) => {
+    if (err instanceof ApiError && (err.status === 401 || (err.status === 403 && /dinonaktifkan/i.test(err.message)))) {
+      onUnauthorized?.(err.message)
+      return
+    }
+    setError(err?.message || fallbackMsg)
+  }
+
+  useEffect(() => {
+    let active = true
+    async function load() {
+      setLoading(true)
+      setError('')
+      try {
+        const [ops, acts] = await Promise.all([
+          listOperators(token),
+          listAdminActivity(token, 40),
+        ])
+        if (active) {
+          setOperators(ops)
+          setActivities(acts)
+        }
+      } catch (err) {
+        if (active) {
+          if (err instanceof ApiError && (err.status === 401 || (err.status === 403 && /dinonaktifkan/i.test(err.message)))) {
+            onUnauthorized?.(err.message)
+            return
+          }
+          setError(err?.message || 'Gagal memuat data operator dan aktivitas agen.')
+        }
+      } finally {
+        if (active) setLoading(false)
+      }
+    }
+    void load()
+    return () => { active = false }
+  }, [token, refreshTick, onUnauthorized])
+
+  const handleCreate = async (e) => {
+    e.preventDefault()
+    setCreating(true)
+    setError('')
+    setNotice('')
+    try {
+      const created = await createOperator(token, {
+        fullName: fullName.trim(),
+        email: email.trim(),
+        password,
+        agencyBranch: branch,
+        role: 'operator',
+      })
+      setFullName('')
+      setEmail('')
+      setPassword('')
+      setNotice(`Akun operator ${created.full_name} (Agen ${created.agency_branch}) berhasil dibuat.`)
+      setRefreshTick((t) => t + 1)
+    } catch (err) {
+      handleAuthOrError(err, 'Gagal membuat akun operator.')
+    } finally {
+      setCreating(false)
+    }
+  }
+
+  const toggleStatus = async (op) => {
+    let reason = null
+    if (op.is_active) {
+      const input = window.prompt(`Masukkan alasan menonaktifkan/menindak akun ${op.email}:`, 'Pelanggaran prosedur agen')
+      if (input === null) return
+      reason = input.trim() || 'Dinonaktifkan oleh Admin Pusat Rajabasa'
+    }
+    setBusyId(op.id)
+    setError('')
+    setNotice('')
+    try {
+      await setOperatorStatus(token, op.id, { isActive: !op.is_active, reason })
+      setNotice(op.is_active ? `Akun ${op.email} telah dinonaktifkan.` : `Akun ${op.email} diaktifkan kembali.`)
+      setRefreshTick((t) => t + 1)
+    } catch (err) {
+      handleAuthOrError(err, 'Gagal mengubah status operator.')
+    } finally {
+      setBusyId('')
+    }
+  }
+
+  const handleBranchChange = async (op, nextBranch) => {
+    setBusyId(op.id)
+    setError('')
+    try {
+      await setOperatorBranch(token, op.id, nextBranch)
+      setNotice(`Cabang ${op.email} diperbarui ke ${nextBranch}.`)
+      setRefreshTick((t) => t + 1)
+    } catch (err) {
+      handleAuthOrError(err, 'Gagal mengubah cabang agen.')
+    } finally {
+      setBusyId('')
+    }
+  }
+
+  const handleResetPassword = async (op) => {
+    const newPass = window.prompt(`Masukkan kata sandi baru minimal 6 karakter untuk ${op.email}:`)
+    if (!newPass) return
+    if (newPass.length < 6) {
+      setError('Kata sandi baru minimal 6 karakter.')
+      return
+    }
+    setBusyId(op.id)
+    setError('')
+    try {
+      await resetOperatorPassword(token, op.id, newPass)
+      setNotice(`Kata sandi ${op.email} berhasil diatur ulang.`)
+    } catch (err) {
+      handleAuthOrError(err, 'Gagal mereset kata sandi.')
+    } finally {
+      setBusyId('')
+    }
+  }
+
+  return (
+    <>
+      <PageHeader
+        title="Manajemen Operator & Pusat Rajabasa"
+        subtitle="Kelola akun operator agen (Tanjung Karang, Hajimena, Kotabumi), tindak pelanggaran, dan pantau aktivitas perjalanan."
+        connected={true}
+        loading={loading}
+      />
+      {error && (
+        <div className="access-denied-box" style={{ marginBottom: '16px' }}>
+          <ShieldAlert size={19} />
+          <div>{error}</div>
+        </div>
+      )}
+      {notice && (
+        <div className="public-token-callout" style={{ marginBottom: '16px' }}>
+          <strong style={{ color: '#17422c', fontSize: '13px' }}>{notice}</strong>
+        </div>
+      )}
+
+      <div className="admin-hq-actions">
+        <a className="outline-button" href="/backend" target="_blank" rel="noreferrer">
+          <RadioTower size={15} /> Buka Portal Backend (/backend) <ArrowUpRight size={14} />
+        </a>
+        <button type="button" className="outline-button" onClick={() => setRefreshTick((t) => t + 1)} disabled={loading}>
+          <RefreshCw size={15} /> Muat Ulang Data
+        </button>
+      </div>
+
+      <div className="trip-management-card" style={{ marginBottom: '20px' }}>
+        <div className="secondary-banner">
+          <UserPlus size={22} />
+          <div>
+            <h2>Tambah Akun Operator Agen Baru</h2>
+            <p>Buat akun khusus petugas loket agar tiap agen dapat memantau armada dan menerbitkan kode 6 digit.</p>
+          </div>
+        </div>
+        <form onSubmit={handleCreate} className="admin-create-form">
+          <input
+            type="text"
+            placeholder="Nama lengkap petugas"
+            value={fullName}
+            onChange={(e) => setFullName(e.target.value)}
+            required
+            disabled={creating}
+          />
+          <input
+            type="email"
+            placeholder="Email login (cth: agen-tk@nexus-track.id)"
+            value={email}
+            onChange={(e) => setEmail(e.target.value)}
+            required
+            disabled={creating}
+          />
+          <input
+            type="password"
+            placeholder="Kata sandi (min. 6 karakter)"
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+            minLength={6}
+            required
+            disabled={creating}
+          />
+          <select value={branch} onChange={(e) => setBranch(e.target.value)} disabled={creating}>
+            {AGENCY_BRANCHES.map((b) => (
+              <option key={b} value={b}>Agen {b}</option>
+            ))}
+          </select>
+          <button type="submit" className="trip-create-btn" disabled={creating}>
+            <Plus size={15} /> {creating ? 'Menyimpan...' : 'Buat Akun Operator'}
+          </button>
+        </form>
+      </div>
+
+      <div className="trip-management-card" style={{ marginBottom: '20px' }}>
+        <div className="secondary-banner">
+          <Users size={22} />
+          <div>
+            <h2>Daftar Akun Operator & Admin ({operators.length})</h2>
+            <p>Admin Pusat Rajabasa dapat menonaktifkan atau mereset akses operator bila ditemukan kejanggalan.</p>
+          </div>
+        </div>
+        <div className="trip-table-wrap">
+          <table className="trip-table">
+            <thead>
+              <tr>
+                <th>Petugas</th>
+                <th>Peran</th>
+                <th>Agen</th>
+                <th>Trip (Aktif/Total)</th>
+                <th>Status</th>
+                <th style={{ textAlign: 'right' }}>Tindakan Admin</th>
+              </tr>
+            </thead>
+            <tbody>
+              {operators.map((op) => {
+                const isSelf = op.id === currentUserId
+                const busy = busyId === op.id
+                return (
+                  <tr key={op.id}>
+                    <td>
+                      <strong>{op.full_name}</strong>
+                      <div style={{ fontSize: '11px', color: '#6b7e6b' }}>{op.email}</div>
+                      {!op.is_active && op.suspended_reason && (
+                        <div style={{ fontSize: '10px', color: '#a04232', marginTop: '2px' }}>Alasan: {op.suspended_reason}</div>
+                      )}
+                    </td>
+                    <td>
+                      <StatusPill tone={op.role === 'admin' ? 'mint' : 'blue'}>
+                        {op.role === 'admin' ? 'Admin Pusat' : 'Operator Agen'}
+                      </StatusPill>
+                    </td>
+                    <td>
+                      <select
+                        className="admin-inline-select"
+                        value={op.agency_branch || ''}
+                        disabled={busy}
+                        onChange={(e) => handleBranchChange(op, e.target.value)}
+                      >
+                        <option value="" disabled>Pilih agen</option>
+                        {AGENCY_BRANCHES.map((b) => (
+                          <option key={b} value={b}>{b}</option>
+                        ))}
+                      </select>
+                    </td>
+                    <td>{op.active_trips_count} aktif / {op.total_trips_count} trip</td>
+                    <td>
+                      <StatusPill tone={op.is_active ? 'mint' : 'rose'}>
+                        {op.is_active ? 'Aktif' : 'Dinonaktifkan'}
+                      </StatusPill>
+                    </td>
+                    <td style={{ textAlign: 'right' }}>
+                      <div className="admin-row-actions">
+                        <button
+                          type="button"
+                          className="trip-detail-btn"
+                          disabled={busy}
+                          onClick={() => handleResetPassword(op)}
+                          title="Reset kata sandi"
+                        >
+                          <KeyRound size={12} /> Sandi
+                        </button>
+                        {!isSelf && (
+                          <button
+                            type="button"
+                            className={`trip-btn-action ${op.is_active ? 'trip-btn-action--cancel' : 'trip-btn-action--complete'}`}
+                            style={{ padding: '6px 10px', fontSize: '11px' }}
+                            disabled={busy}
+                            onClick={() => toggleStatus(op)}
+                          >
+                            {op.is_active ? <UserX size={12} /> : <UserCheck size={12} />}
+                            <span>{op.is_active ? 'Nonaktifkan' : 'Aktifkan'}</span>
+                          </button>
+                        )}
+                      </div>
+                    </td>
+                  </tr>
+                )
+              })}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <div className="trip-management-card">
+        <div className="secondary-banner">
+          <Activity size={22} />
+          <div>
+            <h2>Pantauan Aktivitas Perjalanan Seluruh Agen</h2>
+            <p>Data perjalanan terbaru lintas cabang Tanjung Karang, Hajimena, Kotabumi, dan pusat Rajabasa.</p>
+          </div>
+        </div>
+        <div className="trip-table-wrap">
+          <table className="trip-table">
+            <thead>
+              <tr>
+                <th>Trip</th>
+                <th>Kendaraan</th>
+                <th>Agen & Petugas</th>
+                <th>Penumpang</th>
+                <th>Jadwal / Mulai</th>
+                <th>Status</th>
+              </tr>
+            </thead>
+            <tbody>
+              {activities.length ? activities.map((act) => (
+                <tr key={act.trip_id}>
+                  <td className="trip-id-cell">{act.trip_id}</td>
+                  <td><span className="trip-plate-badge">{act.plate_number}</span></td>
+                  <td>
+                    <strong>{act.agency_branch || 'Pusat'}</strong>
+                    <div style={{ fontSize: '11px', color: '#6b7e6b' }}>
+                      {act.operator_name || act.operator_email || '—'}
+                      {act.operator_active === false ? ' (Nonaktif)' : ''}
+                    </div>
+                  </td>
+                  <td>{act.passenger_count} pnp</td>
+                  <td>{formatTime(act.started_at || act.scheduled_departure_at)}</td>
+                  <td><TripStatusPill status={act.status} /></td>
+                </tr>
+              )) : (
+                <tr><td colSpan="6" style={{ textAlign: 'center', padding: '24px' }}>Belum ada aktivitas perjalanan.</td></tr>
+              )}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </>
   )
 }
 
@@ -1753,6 +2117,10 @@ function TripDetailModal({ trip, token, onClose, onUpdated, onUnauthorized }) {
   const [error, setError] = useState('')
   const [successInfo, setSuccessInfo] = useState(null)
   const [copiedMode, setCopiedMode] = useState('')
+  const [schedInput, setSchedInput] = useState(() => (trip.scheduled_departure_at ? toWibInputValue(trip.scheduled_departure_at) : ''))
+  const [paxInput, setPaxInput] = useState(() => String(trip.passenger_count ?? 0))
+  const [branchInput, setBranchInput] = useState(() => trip.agency_branch || 'Tanjung Karang')
+  const [savingSchedule, setSavingSchedule] = useState(false)
 
   useEffect(() => {
     let active = true
@@ -1765,6 +2133,9 @@ function TripDetailModal({ trip, token, onClose, onUpdated, onUnauthorized }) {
         if (active) {
           setDetail(tripData)
           setPositions(posData || [])
+          setSchedInput(tripData.scheduled_departure_at ? toWibInputValue(tripData.scheduled_departure_at) : '')
+          setPaxInput(String(tripData.passenger_count ?? 0))
+          if (tripData.agency_branch) setBranchInput(tripData.agency_branch)
           setLoadedTripId(trip.trip_id)
           if (Array.isArray(tripData?.targets) && tripData.targets.length > 0) {
             rememberTripRouteHint(trip.trip_id, 'legacy')
@@ -1772,8 +2143,8 @@ function TripDetailModal({ trip, token, onClose, onUpdated, onUnauthorized }) {
         }
       } catch (err) {
         if (active) {
-          if (err instanceof ApiError && err.status === 401) {
-            onUnauthorized?.()
+          if (err instanceof ApiError && (err.status === 401 || (err.status === 403 && /dinonaktifkan/i.test(err.message)))) {
+            onUnauthorized?.(err.message)
             return
           }
           setLoadedTripId(trip.trip_id)
@@ -1807,17 +2178,63 @@ function TripDetailModal({ trip, token, onClose, onUpdated, onUnauthorized }) {
     && twoWayEta.data?.eta_status !== 'unsupported_route'
   const routeInfo = ROUTE_DIRECTIONS[resolvedDirection] ?? null
 
+  const handleIssueCode = async () => {
+    setLoading(true)
+    setError('')
+    try {
+      const res = await issuePublicCode(token, detail.trip_id)
+      setSuccessInfo(res)
+      setDetail((prev) => ({ ...prev, has_public_code: true }))
+      onUpdated()
+    } catch (err) {
+      if (err instanceof ApiError && (err.status === 401 || (err.status === 403 && /dinonaktifkan/i.test(err.message)))) {
+        onUnauthorized?.(err.message)
+        return
+      }
+      setError(err.message || 'Gagal menerbitkan kode 6 digit.')
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  const handleSaveSchedule = async (e) => {
+    e.preventDefault()
+    setSavingSchedule(true)
+    setError('')
+    try {
+      const updated = await updateTripSchedule(token, detail.trip_id, {
+        scheduledDepartureAt: schedInput ? fromWibInputValue(schedInput) : null,
+        agencyBranch: branchInput,
+        passengerCount: Number(paxInput || 0),
+      })
+      setDetail(updated)
+      onUpdated()
+    } catch (err) {
+      if (err instanceof ApiError && (err.status === 401 || (err.status === 403 && /dinonaktifkan/i.test(err.message)))) {
+        onUnauthorized?.(err.message)
+        return
+      }
+      setError(err.message || 'Gagal memperbarui jadwal & penumpang.')
+    } finally {
+      setSavingSchedule(false)
+    }
+  }
+
   const handleStart = async () => {
     setLoading(true)
     setError('')
     try {
       const res = await startTrip(token, detail.trip_id)
-      setSuccessInfo(res)
+      if (res?.public_code) {
+        setSuccessInfo(res)
+      } else {
+        setSuccessInfo({ warning: res?.warning || 'Perjalanan dimulai; kode 6 digit loket tetap aktif.' })
+      }
       setDetail((prev) => ({ ...prev, status: 'active', started_at: new Date().toISOString() }))
       onUpdated()
     } catch (err) {
-      if (err instanceof ApiError && err.status === 401) {
-        onUnauthorized?.()
+      if (err instanceof ApiError && (err.status === 401 || (err.status === 403 && /dinonaktifkan/i.test(err.message)))) {
+        onUnauthorized?.(err.message)
         return
       }
       if (err.status === 403 || err.status === 404) {
@@ -1931,36 +2348,38 @@ function TripDetailModal({ trip, token, onClose, onUpdated, onUnauthorized }) {
             </div>
           )}
 
-          {successInfo?.public_code && (
+          {successInfo && (successInfo.public_code || successInfo.warning) && (
             <div className="public-token-callout">
-              <div className="public-token-callout-header">
-                <div>
-                  <strong style={{ fontSize: '13px', color: '#17422c' }}>Kode Pelacakan Penumpang:</strong>
-                  <div style={{ marginTop: '4px' }}>
-                    <span className="public-token-code">{successInfo.public_code}</span>
+              {successInfo.public_code && (
+                <div className="public-token-callout-header">
+                  <div>
+                    <strong style={{ fontSize: '13px', color: '#17422c' }}>Kode Pelacakan 6 Digit Penumpang:</strong>
+                    <div style={{ marginTop: '4px' }}>
+                      <span className="public-token-code">{successInfo.public_code}</span>
+                    </div>
+                  </div>
+                  <div className="public-token-actions">
+                    <button
+                      type="button"
+                      className="public-token-copy-btn public-token-copy-btn--secondary"
+                      onClick={() => copyPublicCode(successInfo.public_code)}
+                    >
+                      {copiedMode === 'code' ? <Check size={14} /> : <Copy size={14} />}
+                      <span>{copiedMode === 'code' ? 'Kode Tersalin!' : 'Salin Kode'}</span>
+                    </button>
+                    <button
+                      type="button"
+                      className="public-token-copy-btn"
+                      onClick={() => copyPublicLink(successInfo.public_code)}
+                    >
+                      {copiedMode === 'link' ? <Check size={14} /> : <Copy size={14} />}
+                      <span>{copiedMode === 'link' ? 'Tautan Tersalin!' : 'Salin Tautan'}</span>
+                    </button>
                   </div>
                 </div>
-                <div className="public-token-actions">
-                  <button
-                    type="button"
-                    className="public-token-copy-btn public-token-copy-btn--secondary"
-                    onClick={() => copyPublicCode(successInfo.public_code)}
-                  >
-                    {copiedMode === 'code' ? <Check size={14} /> : <Copy size={14} />}
-                    <span>{copiedMode === 'code' ? 'Kode Tersalin!' : 'Salin Kode'}</span>
-                  </button>
-                  <button
-                    type="button"
-                    className="public-token-copy-btn"
-                    onClick={() => copyPublicLink(successInfo.public_code)}
-                  >
-                    {copiedMode === 'link' ? <Check size={14} /> : <Copy size={14} />}
-                    <span>{copiedMode === 'link' ? 'Tautan Tersalin!' : 'Salin Tautan'}</span>
-                  </button>
-                </div>
-              </div>
+              )}
               <p className="public-token-warning">
-                Bagikan tautan pelacakan ini kepada penumpang. Kode ini hanya dibuat satu kali dan akan otomatis dicabut saat armada tiba & perjalanan diselesaikan demi menjaga privasi.
+                {successInfo.warning || 'Bagikan kode 6 digit ini kepada penumpang yang memesan di loket. Kode otomatis nonaktif setelah perjalanan selesai.'}
               </p>
             </div>
           )}
@@ -1979,7 +2398,15 @@ function TripDetailModal({ trip, token, onClose, onUpdated, onUnauthorized }) {
               <div><TripStatusPill status={detail.status} /></div>
             </div>
             <div className="trip-info-item">
-              <span>Waktu Mulai</span>
+              <span>Agen Asal & Penumpang</span>
+              <strong>{detail.agency_branch || trip.agency_branch || 'Pusat'} &bull; {detail.passenger_count ?? trip.passenger_count ?? 0} penumpang</strong>
+            </div>
+            <div className="trip-info-item">
+              <span>Jadwal Keberangkatan</span>
+              <strong>{formatTime(detail.scheduled_departure_at || trip.scheduled_departure_at)}</strong>
+            </div>
+            <div className="trip-info-item">
+              <span>Waktu Mulai Aktual</span>
               <strong>{formatTime(detail.started_at)}</strong>
             </div>
             {isTwoWayRoute ? (
@@ -2035,8 +2462,41 @@ function TripDetailModal({ trip, token, onClose, onUpdated, onUnauthorized }) {
           )}
 
           <div className="trip-controls-card">
-            <span className="trip-controls-title">Kontrol Alur Perjalanan (Operator)</span>
+            <span className="trip-controls-title">Kontrol Alur & Tiket Penumpang (Operator)</span>
+            {['planned', 'active'].includes(detail.status) && (
+              <form onSubmit={handleSaveSchedule} className="trip-schedule-inline">
+                <label>
+                  <span>Agen</span>
+                  <select value={branchInput} onChange={(e) => setBranchInput(e.target.value)} disabled={savingSchedule}>
+                    {AGENCY_BRANCHES.map((b) => <option key={b} value={b}>{b}</option>)}
+                  </select>
+                </label>
+                <label>
+                  <span>Jadwal (WIB)</span>
+                  <input type="datetime-local" value={schedInput} onChange={(e) => setSchedInput(e.target.value)} disabled={savingSchedule} />
+                </label>
+                <label>
+                  <span>Penumpang</span>
+                  <input type="number" min="0" max="100" value={paxInput} onChange={(e) => setPaxInput(e.target.value)} disabled={savingSchedule} />
+                </label>
+                <button type="submit" className="trip-detail-btn" disabled={savingSchedule}>
+                  {savingSchedule ? 'Menyimpan...' : 'Simpan Loket'}
+                </button>
+              </form>
+            )}
             <div className="trip-controls-actions">
+              {['planned', 'active'].includes(detail.status) && (
+                <button
+                  type="button"
+                  className="trip-btn-action trip-btn-action--ticket"
+                  onClick={handleIssueCode}
+                  disabled={loading}
+                >
+                  <Ticket size={15} />
+                  <span>{detail.has_public_code ? 'Buat Ulang Kode 6 Digit' : 'Generate Kode 6 Digit'}</span>
+                </button>
+              )}
+
               {detail.status === 'planned' && (
                 <button
                   type="button"
@@ -2152,9 +2612,12 @@ function TripDetailModal({ trip, token, onClose, onUpdated, onUnauthorized }) {
   )
 }
 
-function CreateTripModal({ token, vehicles, onClose, onCreated, onUnauthorized }) {
+function CreateTripModal({ token, vehicles, defaultBranch = 'Tanjung Karang', onClose, onCreated, onUnauthorized }) {
   const [selectedVehicle, setSelectedVehicle] = useState(vehicles[0]?.id || '')
   const [routeDirection, setRouteDirection] = useState('TK_to_H')
+  const [agencyBranch, setAgencyBranch] = useState(AGENCY_BRANCHES.includes(defaultBranch) ? defaultBranch : 'Tanjung Karang')
+  const [scheduledWib, setScheduledWib] = useState(() => toWibInputValue())
+  const [passengerCount, setPassengerCount] = useState('1')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
 
@@ -2166,13 +2629,16 @@ function CreateTripModal({ token, vehicles, onClose, onCreated, onUnauthorized }
     try {
       const created = await createTrip(token, selectedVehicle, {
         etaRouteDirection: routeDirection || null,
+        scheduledDepartureAt: scheduledWib ? fromWibInputValue(scheduledWib) : null,
+        agencyBranch,
+        passengerCount: Number(passengerCount || 0),
       })
       rememberTripRouteHint(created?.trip_id, routeDirection || 'legacy')
       onCreated()
       onClose()
     } catch (err) {
-      if (err instanceof ApiError && err.status === 401) {
-        onUnauthorized?.()
+      if (err instanceof ApiError && (err.status === 401 || (err.status === 403 && /dinonaktifkan/i.test(err.message)))) {
+        onUnauthorized?.(err.message)
         return
       }
       if (err.status === 403 || err.status === 404) {
@@ -2187,11 +2653,11 @@ function CreateTripModal({ token, vehicles, onClose, onCreated, onUnauthorized }
 
   return (
     <div className="trip-modal-overlay" onClick={onClose}>
-      <div className="trip-modal" style={{ maxWidth: '480px' }} onClick={(e) => e.stopPropagation()}>
+      <div className="trip-modal" style={{ maxWidth: '520px' }} onClick={(e) => e.stopPropagation()}>
         <div className="trip-modal-header">
           <h2>
             <Plus size={20} />
-            <span>Buat Perjalanan Baru</span>
+            <span>Buat Perjalanan & Jadwal Loket</span>
           </h2>
           <button type="button" className="trip-modal-close" onClick={onClose} aria-label="Tutup modal">
             <X size={20} />
@@ -2239,6 +2705,46 @@ function CreateTripModal({ token, vehicles, onClose, onCreated, onUnauthorized }
                   ? 'Perjalanan dua arah menggunakan model AI Random Forest tanpa titik singgah Kotabumi.'
                   : 'Koridor penuh memakai alur tiga titik (Tanjung Karang ➔ Hajimena ➔ Kotabumi) dan tidak memakai model ETA dua arah.'}
               </small>
+            </div>
+            <div className="trip-info-grid" style={{ padding: '12px' }}>
+              <div className="create-trip-field">
+                <label htmlFor="agency-branch-select">Kantor Agen Asal</label>
+                <select
+                  id="agency-branch-select"
+                  className="create-trip-select"
+                  value={agencyBranch}
+                  onChange={(e) => setAgencyBranch(e.target.value)}
+                  disabled={busy}
+                >
+                  {AGENCY_BRANCHES.map((b) => (
+                    <option key={b} value={b}>{b}</option>
+                  ))}
+                </select>
+              </div>
+              <div className="create-trip-field">
+                <label htmlFor="passenger-count-input">Jumlah Penumpang</label>
+                <input
+                  id="passenger-count-input"
+                  type="number"
+                  min="0"
+                  max="100"
+                  className="create-trip-select"
+                  value={passengerCount}
+                  onChange={(e) => setPassengerCount(e.target.value)}
+                  disabled={busy}
+                />
+              </div>
+            </div>
+            <div className="create-trip-field">
+              <label htmlFor="scheduled-wib-input">Jadwal Keberangkatan Pasti (WIB)</label>
+              <input
+                id="scheduled-wib-input"
+                type="datetime-local"
+                className="create-trip-select"
+                value={scheduledWib}
+                onChange={(e) => setScheduledWib(e.target.value)}
+                disabled={busy}
+              />
             </div>
           </div>
           <div className="create-trip-actions">
@@ -2288,7 +2794,7 @@ function TripCorridorFlow({ trip, className = '' }) {
   )
 }
 
-function TripManagementPage({ token, vehicles = [], onTripUpdated, onUnauthorized }) {
+function TripManagementPage({ token, vehicles = [], userProfile = null, onTripUpdated, onUnauthorized }) {
   const [trips, setTrips] = useState([])
   const [filter, setFilter] = useState('Semua')
   const [loading, setLoading] = useState(true)
@@ -2307,8 +2813,8 @@ function TripManagementPage({ token, vehicles = [], onTripUpdated, onUnauthorize
         if (active) setTrips(data)
       } catch (err) {
         if (active) {
-          if (err instanceof ApiError && err.status === 401) {
-            onUnauthorized?.()
+          if (err instanceof ApiError && (err.status === 401 || (err.status === 403 && /dinonaktifkan/i.test(err.message)))) {
+            onUnauthorized?.(err.message)
             return
           }
           if (err.status === 403) {
@@ -2338,8 +2844,10 @@ function TripManagementPage({ token, vehicles = [], onTripUpdated, onUnauthorize
   return (
     <>
       <PageHeader
-        title="Riwayat & Manajemen Perjalanan"
-        subtitle="Pantau riwayat armada, kelola siklus trip, dan catat progres kedatangan koridor Lampung."
+        title="Riwayat & Operasional Agen"
+        subtitle={userProfile?.agency_branch
+          ? `Agen ${userProfile.agency_branch} • Kelola jadwal keberangkatan, pantau penumpang hari ini, dan buat kode 6 digit.`
+          : 'Pantau armada hari ini, kelola jadwal keberangkatan, dan terbitkan kode 6 digit tiket penumpang.'}
         connected={true}
         loading={loading}
       />
@@ -2415,6 +2923,10 @@ function TripManagementPage({ token, vehicles = [], onTripUpdated, onUnauthorize
                       <td className="trip-id-cell">{trip.trip_id}</td>
                       <td>
                         <span className="trip-plate-badge">{plateText}</span>
+                        <div style={{ fontSize: '10px', color: '#6b7e6b', marginTop: '3px' }}>
+                          {trip.agency_branch || 'Pusat'} &bull; {trip.passenger_count ?? 0} pnp
+                          {trip.has_public_code ? ' • Kode aktif' : ''}
+                        </div>
                       </td>
                       <td>
                         <TripStatusPill status={trip.status} />
@@ -2422,7 +2934,7 @@ function TripManagementPage({ token, vehicles = [], onTripUpdated, onUnauthorize
                       <td>
                         <TripCorridorFlow trip={trip} />
                       </td>
-                      <td>{formatTime(trip.started_at)}</td>
+                      <td>{formatTime(trip.started_at || trip.scheduled_departure_at)}</td>
                       <td>{formatTime(trip.ended_at)}</td>
                       <td style={{ textAlign: 'right' }}>
                         <button
@@ -2512,6 +3024,7 @@ function TripManagementPage({ token, vehicles = [], onTripUpdated, onUnauthorize
         <CreateTripModal
           token={token}
           vehicles={vehicles}
+          defaultBranch={userProfile?.agency_branch || 'Tanjung Karang'}
           onClose={() => setShowCreate(false)}
           onCreated={() => {
             setRefreshTrigger((k) => k + 1)
@@ -2681,8 +3194,8 @@ function PassengerTrackPage({ code, onBack }) {
 
   const vehicleObj = {
     id: 'passenger-active-trip',
-    plate: 'Armada Travel',
-    name: 'Kendaraan Perjalanan',
+    plate: trip?.plate_number || 'Armada Travel',
+    name: trip?.vehicle_name || 'Kendaraan Dipesan',
     speed: trip?.position?.speed_kmh,
     position: vehiclePosition,
     locationStatus: trip?.position?.location_status ?? 'no_location',
@@ -2699,16 +3212,40 @@ function PassengerTrackPage({ code, onBack }) {
     eta: t.eta,
   }))
 
+  const twoWay = trip?.two_way_eta || null
+  const isTwoWayPassenger = Boolean(trip?.eta_route_direction === 'H_to_TK' || trip?.eta_route_direction === 'TK_to_H')
+  const isHtoTkPassenger = trip?.eta_route_direction === 'H_to_TK'
   const nextPassengerTarget = targets.find((t) => !(t.name === 'Hajimena' && trip?.arrived_hajimena_at)) ?? targets[0] ?? null
-  const passengerNav = trip?.status === 'active' && nextPassengerTarget?.position
-    ? {
-      active: true,
-      originPos: routeOrigin.position,
-      destinationPos: nextPassengerTarget.position,
-      fallbackCoordinates: nextPassengerTarget.name === 'Hajimena' ? KARONA_ROAD_WAYPOINTS : null,
-      hudText: `Menuju ${nextPassengerTarget.name}`,
-    }
+  const passengerNav = trip?.status === 'active'
+    ? (isTwoWayPassenger
+      ? {
+        active: true,
+        originPos: isHtoTkPassenger ? defaultTargets[0].position : routeOrigin.position,
+        destinationPos: isHtoTkPassenger ? routeOrigin.position : defaultTargets[0].position,
+        fallbackCoordinates: isHtoTkPassenger ? [...KARONA_ROAD_WAYPOINTS].reverse() : KARONA_ROAD_WAYPOINTS,
+        hudText: twoWay?.predicted_remaining_minutes != null
+          ? `Menuju ${trip?.destination || (isHtoTkPassenger ? 'Tanjung Karang' : 'Hajimena')} • ${Math.round(Number(twoWay.predicted_remaining_minutes))} mnt`
+          : `Menuju ${trip?.destination || (isHtoTkPassenger ? 'Tanjung Karang' : 'Hajimena')}`,
+      }
+      : nextPassengerTarget?.position
+        ? {
+          active: true,
+          originPos: routeOrigin.position,
+          destinationPos: nextPassengerTarget.position,
+          fallbackCoordinates: nextPassengerTarget.name === 'Hajimena' ? KARONA_ROAD_WAYPOINTS : null,
+          hudText: `Menuju ${nextPassengerTarget.name}`,
+        }
+        : { active: false })
     : { active: false }
+
+  const departureText = trip?.status === 'planned'
+    ? `Dijadwalkan berangkat: ${formatTime(trip?.scheduled_departure_at)}`
+    : `Berangkat: ${formatTime(trip?.started_at || trip?.scheduled_departure_at)}`
+
+  const passengerTwoWayRemainingSecs = twoWay?.predicted_remaining_seconds
+    ?? (twoWay?.predicted_remaining_minutes != null ? Number(twoWay.predicted_remaining_minutes) * 60 : null)
+  const passengerTwoWayPredicted = twoWay && ['available', 'delayed'].includes(twoWay.eta_status)
+    && passengerTwoWayRemainingSecs != null
 
   return (
     <div className="passenger-shell">
@@ -2728,17 +3265,21 @@ function PassengerTrackPage({ code, onBack }) {
         <div className="passenger-hero">
           <h1>Pelacakan Perjalanan Langsung</h1>
           <p>
-            {targets.length
-              ? 'Rute koridor Lampung • Tanjung Karang ➔ Hajimena ➔ Kotabumi • Data live dari alat IoT'
-              : 'Rute perjalanan aktif • Hajimena ↔ Tanjung Karang • Data posisi live dari perangkat GPS'}
+            Kendaraan <strong>{trip?.plate_number || 'Travel'}</strong>
+            {trip?.vehicle_name ? ` (${trip.vehicle_name})` : ''}
+            {trip?.agency_branch ? ` • Agen ${trip.agency_branch}` : ''}
+            {trip?.origin && trip?.destination
+              ? ` • Rute ${trip.origin} ➔ ${trip.destination}`
+              : ' • Rute koridor Lampung'}
           </p>
         </div>
 
         <div className="corridor-bar">
-          <span><Route size={15} />STATUS PERJALANAN</span>
+          <span><Route size={15} />KEBERANGKATAN & STATUS</span>
           <div>
-            Status: <strong>{trip?.status === 'active' ? 'Sedang Berlangsung' : trip?.status}</strong>
-            &bull; Waktu Berangkat: {formatTime(trip?.started_at)}
+            Status: <strong>{trip?.status === 'planned' ? 'Terjadwal (Belum Berangkat)' : trip?.status === 'active' ? 'Sedang Berlangsung' : trip?.status}</strong>
+            &bull; {departureText}
+            {trip?.scheduled_departure_at && trip?.status === 'active' && ` (Jadwal: ${formatTime(trip.scheduled_departure_at)})`}
           </div>
         </div>
 
@@ -2782,19 +3323,61 @@ function PassengerTrackPage({ code, onBack }) {
           <div className="passenger-targets-grid">
             <div className="passenger-target-card">
               <div className="passenger-target-header">
-                <strong>Pembaruan Posisi GPS Langsung</strong>
+                <strong>Estimasi Waktu Tiba ({trip?.destination || 'Tujuan'})</strong>
+                <StatusPill
+                  tone={
+                    twoWay?.eta_status === 'available'
+                      ? 'mint'
+                      : twoWay?.eta_status === 'delayed' || twoWay?.eta_status === 'no_active_trip'
+                        ? 'amber'
+                        : 'rose'
+                  }
+                >
+                  {twoWay?.eta_status === 'available'
+                    ? 'Online'
+                    : twoWay?.eta_status === 'delayed'
+                      ? 'Delayed'
+                      : twoWay?.eta_status === 'no_active_trip'
+                        ? 'Terjadwal'
+                        : 'Offline'}
+                </StatusPill>
+              </div>
+              <div className="passenger-target-stats">
+                <div className="passenger-target-stat">
+                  <span>Perkiraan Sisa Waktu</span>
+                  <strong>
+                    {passengerTwoWayPredicted
+                      ? formatDurationMinutes(passengerTwoWayRemainingSecs)
+                      : twoWay?.eta_status === 'no_active_trip'
+                        ? 'Menunggu berangkat'
+                        : 'Tidak tersedia'}
+                  </strong>
+                </div>
+                <div className="passenger-target-stat">
+                  <span>Perkiraan Tiba (WIB)</span>
+                  <strong>
+                    {passengerTwoWayPredicted
+                      ? (formatClockWIB(twoWay.estimated_arrival_time) || '—')
+                      : '—'}
+                  </strong>
+                </div>
+              </div>
+            </div>
+            <div className="passenger-target-card">
+              <div className="passenger-target-header">
+                <strong>Armada & Keberangkatan</strong>
                 <StatusPill tone={statusTone(vehicleObj.locationStatus)}>
                   {statusText[vehicleObj.locationStatus] ?? vehicleObj.locationStatus}
                 </StatusPill>
               </div>
               <div className="passenger-target-stats">
                 <div className="passenger-target-stat">
-                  <span>Kecepatan Armada</span>
-                  <strong>{formatSpeed(vehicleObj.speed)}</strong>
+                  <span>Kendaraan Dipesan</span>
+                  <strong>{trip?.plate_number || '—'}</strong>
                 </div>
                 <div className="passenger-target-stat">
-                  <span>Pembaruan Terakhir</span>
-                  <strong>{vehicleObj.observedAt ? formatTime(vehicleObj.observedAt) : 'Menunggu GPS'}</strong>
+                  <span>Kecepatan / Pembaruan</span>
+                  <strong>{vehicleObj.position ? formatSpeed(vehicleObj.speed) : departureText}</strong>
                 </div>
               </div>
             </div>
@@ -3030,20 +3613,21 @@ function LoginPage({ onLogin, busy, error, onTrackTrip }) {
               ) : (
                 <>
                   <div className="form-field">
-                    <label htmlFor="trip-code-input">Kode Tiket Perjalanan</label>
+                    <label htmlFor="trip-code-input">Kode Tiket (6 Digit Angka)</label>
                     <div className="input-wrap">
-                      <Route size={18} />
+                      <Ticket size={18} />
                       <input
                         id="trip-code-input"
                         name="code"
                         type="text"
+                        inputMode="numeric"
                         enterKeyHint="search"
                         autoCapitalize="none"
                         autoCorrect="off"
                         spellCheck={false}
                         value={tripCode}
                         onChange={(event) => setTripCode(event.target.value)}
-                        placeholder="Masukkan kode tiket perjalanan"
+                        placeholder="Masukkan 6 digit kode dari loket agen (cth: 482915)"
                         required
                       />
                     </div>
@@ -3125,8 +3709,8 @@ function App() {
       inFlight = true
       try {
         const payload = await loadDashboard(token)
-        if (!profile) {
-          const user = await getProfile(token).catch(() => null)
+        if (!profile || !profile.agency_branch) {
+          const user = await getProfileDetail(token).catch(() => null)
           if (!disposed && user) {
             setProfile(user)
             if (readStorage(AUTH_STORAGE_KEYS.remember) !== '0') {
@@ -3140,12 +3724,12 @@ function App() {
         }
       } catch (error) {
         if (!disposed) {
-          if (error instanceof ApiError && error.status === 401) {
+          if (error instanceof ApiError && (error.status === 401 || (error.status === 403 && /dinonaktifkan/i.test(error.message)))) {
             clearSavedSession()
             setToken(null)
             setProfile(null)
             setData(emptyData)
-            setLoginError('Sesi berakhir atau tidak memiliki izin. Silakan masuk kembali.')
+            setLoginError(error.status === 403 ? error.message : 'Sesi berakhir atau tidak memiliki izin. Silakan masuk kembali.')
           } else {
             setSync({ connected: false, loading: false, error: error.message })
           }
@@ -3165,7 +3749,7 @@ function App() {
     setLoginError('')
     try {
       const freshToken = await login(email, password, { remember })
-      const user = await getProfile(freshToken)
+      const user = await getProfileDetail(freshToken)
       writeStorage(AUTH_STORAGE_KEYS.remember, remember ? '1' : '0')
       if (remember) {
         writeStorage(AUTH_STORAGE_KEYS.token, freshToken)
@@ -3190,14 +3774,15 @@ function App() {
     }
   }
 
-  const handleAuthExpired = () => {
+  const handleAuthExpired = (customMessage = '') => {
     clearSavedSession()
     setToken(null)
     setProfile(null)
     setData(emptyData)
-    setLoginError('Sesi berakhir atau tidak memiliki izin. Silakan masuk kembali.')
+    setLoginError(customMessage || 'Sesi berakhir atau tidak memiliki izin. Silakan masuk kembali.')
   }
 
+  const roleNav = navigationForRole(profile?.role)
   const navigate = (nextPage) => { setPage(nextPage); setMenuOpen(false) }
 
   if (passengerCode) {
@@ -3236,7 +3821,17 @@ function App() {
         <div className="topbar-right">
           <button type="button" className="icon-button" aria-label="Bantuan" onClick={() => navigate('Pengaturan')}><CircleHelp size={20} /></button>
           <span className="header-divider" />
-          <div className="user-chip"><span className="avatar">{(profile?.email ?? 'P').slice(0, 1).toUpperCase()}</span><span><strong>{profile?.role === 'admin' ? 'Administrator' : 'Operator'}</strong><small title={profile?.email}>{profile?.email}</small></span></div>
+          <div className="user-chip">
+            <span className="avatar">{(profile?.full_name ?? profile?.email ?? 'P').slice(0, 1).toUpperCase()}</span>
+            <span>
+              <strong>
+                {profile?.role === 'admin'
+                  ? `Admin Pusat • ${profile?.agency_branch || 'Rajabasa'}`
+                  : `Operator Agen • ${profile?.agency_branch || 'Lampung'}`}
+              </strong>
+              <small title={profile?.email}>{profile?.email}</small>
+            </span>
+          </div>
           <button className="logout-button" type="button" aria-label="Keluar dari akun" onClick={() => { clearSavedSession(); setToken(null); setProfile(null); setData(emptyData); setLoginError(''); setMenuOpen(false) }}><LogOut size={16} /> Keluar</button>
           <button id="navigation-toggle" type="button" className="mobile-menu-button" aria-label={menuOpen ? 'Tutup navigasi' : 'Buka navigasi'} aria-expanded={menuOpen} aria-controls="main-navigation" onClick={() => setMenuOpen((value) => !value)}>
             {menuOpen ? <X size={23} /> : <Menu size={23} />}
@@ -3247,10 +3842,13 @@ function App() {
       <div className="workspace">
         {menuOpen && <button type="button" className="sidebar-backdrop" aria-label="Tutup navigasi" onClick={() => setMenuOpen(false)} />}
         <aside id="main-navigation" className={`sidebar ${menuOpen ? 'sidebar--open' : ''}`}>
-          <div className="sidebar-intro"><span>WORKSPACE</span><strong>Ruang operasional</strong></div>
+          <div className="sidebar-intro">
+            <span>{profile?.role === 'admin' ? 'KANTOR PUSAT RAJABASA' : `AGEN ${String(profile?.agency_branch || 'LAMPUNG').toUpperCase()}`}</span>
+            <strong>{profile?.role === 'admin' ? 'Kontrol Admin' : 'Ruang Operasional'}</strong>
+          </div>
           <div className="sidebar-label">MENU UTAMA</div>
           <nav aria-label="Navigasi utama">
-            {navigation.map(({ name, icon: Icon }) => (
+            {roleNav.map(({ name, icon: Icon }) => (
               <button
                 key={name}
                 type="button"
@@ -3296,7 +3894,14 @@ function App() {
                 <TripManagementPage
                   token={token}
                   vehicles={data.vehicles}
+                  userProfile={profile}
                   onTripUpdated={() => setRefreshKey((key) => key + 1)}
+                  onUnauthorized={handleAuthExpired}
+                />
+              ) : page === 'Kelola Operator' && profile?.role === 'admin' ? (
+                <AdminOperatorsPage
+                  token={token}
+                  currentUserId={profile?.id}
                   onUnauthorized={handleAuthExpired}
                 />
               ) : <SecondaryPage page={page} data={data} sync={sync} />}
@@ -3308,7 +3913,7 @@ function App() {
           </footer>
         </main>
       </div>
-      <BottomTabBar activePage={page} onNavigate={navigate} />
+      <BottomTabBar activePage={page} onNavigate={navigate} items={roleNav} />
     </div>
   )
 }

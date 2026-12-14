@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict'
 import { after, test } from 'node:test'
 import {
-  ApiError, arriveHajimena, cancelTrip, completeTrip, createTrip, extractTripCode,
-  getPublicTrip, getTrip, getTripEta, getTripPositions, listTrips, loadDashboard, startTrip,
+  ApiError, arriveHajimena, cancelTrip, completeTrip, createOperator, createTrip,
+  extractTripCode, getPublicTrip, getTrip, getTripEta, getTripPositions, issuePublicCode,
+  listOperators, listTrips, loadDashboard, setOperatorStatus, startTrip,
 } from '../src/api.js'
 
 const originalFetch = globalThis.fetch
@@ -171,4 +172,37 @@ test('extractTripCode & getPublicTrip unwrap pasted or nested tracking URLs clea
   }
   await getPublicTrip('https://nexus-tracker.duckdns.org/?trip=kCZWbdEQ6TwW7AWhx-T4dR59m7xMjPid')
   assert.match(requestedUrl, /\/api\/public\/trips\/kCZWbdEQ6TwW7AWhx-T4dR59m7xMjPid$/)
+})
+
+test('issuePublicCode and Admin operator APIs call expected endpoints with JWT', async () => {
+  const calls = []
+  globalThis.fetch = async (url, init) => {
+    calls.push({ url: String(url), method: init.method || 'GET', body: init.body ? JSON.parse(init.body) : null, auth: init.headers.Authorization })
+    if (String(url).endsWith('/public-code')) {
+      return json({ trip_id: 'T1', status: 'planned', public_code: '482915', public_path: '/api/public/trips/482915', warning: 'ok' })
+    }
+    if (String(url).endsWith('/status')) {
+      return json({ id: 'op-1', is_active: false })
+    }
+    return json([])
+  }
+
+  const codeRes = await issuePublicCode('op-jwt', 'T1')
+  assert.equal(codeRes.public_code, '482915')
+  await listOperators('admin-jwt')
+  await createOperator('admin-jwt', {
+    fullName: 'Loket Hajimena',
+    email: 'hajimena@nexus-track.id',
+    password: 'SecretPassword123',
+    agencyBranch: 'Hajimena',
+  })
+  await setOperatorStatus('admin-jwt', 'op-1', { isActive: false, reason: 'Anomali loket' })
+
+  assert.equal(calls.length, 4)
+  assert.equal(calls[0].method, 'POST')
+  assert.match(calls[0].url, /\/api\/trips\/T1\/public-code$/)
+  assert.equal(calls[2].body.agency_branch, 'Hajimena')
+  assert.equal(calls[3].method, 'PATCH')
+  assert.equal(calls[3].body.is_active, false)
+  assert.equal(calls[3].body.reason, 'Anomali loket')
 })

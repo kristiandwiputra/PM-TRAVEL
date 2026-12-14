@@ -13,7 +13,7 @@ from pwdlib import PasswordHash
 from sqlalchemy import text
 
 from database import engine, ENV_FILE
-from api_schemas import PROTECTED_RESPONSES, RequestModel, UserProfile
+from api_schemas import PROTECTED_RESPONSES, RequestModel, SessionUserResponse, UserProfile
 
 
 router = APIRouter(prefix="/api/auth", tags=["Authentication"],
@@ -68,7 +68,8 @@ def login(payload: LoginRequest):
     with engine.connect() as conn:
         user = conn.execute(
             text("""
-                SELECT id::text AS id, email, password_hash, role
+                SELECT id::text AS id, full_name, email, password_hash, role,
+                       is_active, agency_branch, suspended_reason
                 FROM users
                 WHERE LOWER(email) = :email
             """),
@@ -84,6 +85,13 @@ def login(payload: LoginRequest):
         raise HTTPException(
             status_code=403,
             detail="Peran akun tidak diizinkan"
+        )
+
+    if not user["is_active"]:
+        reason = f" ({user['suspended_reason']})" if user["suspended_reason"] else ""
+        raise HTTPException(
+            status_code=403,
+            detail=f"Akun dinonaktifkan oleh Admin Pusat Rajabasa{reason}."
         )
 
     now = datetime.now(timezone.utc)
@@ -124,7 +132,8 @@ def get_current_user(
     with engine.connect() as conn:
         user = conn.execute(
             text("""
-                SELECT id::text AS id, email, role
+                SELECT id::text AS id, full_name, email, role,
+                       is_active, agency_branch, suspended_reason
                 FROM users
                 WHERE id = CAST(:user_id AS UUID)
             """),
@@ -133,6 +142,13 @@ def get_current_user(
 
     if user is None or user["role"] not in ALLOWED_ROLES:
         raise unauthorized()
+
+    if not user["is_active"]:
+        reason = f" ({user['suspended_reason']})" if user["suspended_reason"] else ""
+        raise HTTPException(
+            status_code=403,
+            detail=f"Akun dinonaktifkan oleh Admin Pusat Rajabasa{reason}."
+        )
 
     return dict(user)
 
@@ -158,4 +174,9 @@ def can_view_shared_fleet(user: dict) -> bool:
 
 @router.get("/me", response_model=UserProfile, summary="Profil akun yang sedang masuk")
 def my_profile(user=Depends(get_current_user)):
+    return user
+
+
+@router.get("/me/detail", response_model=SessionUserResponse, summary="Detail profil, peran, dan agen akun yang sedang masuk")
+def my_profile_detail(user=Depends(get_current_user)):
     return user
