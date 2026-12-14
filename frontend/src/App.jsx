@@ -9,9 +9,9 @@ import { motion, AnimatePresence } from 'motion/react'
 import { CircleMarker, MapContainer, Marker, Popup, TileLayer, Tooltip, useMap } from 'react-leaflet'
 import L from 'leaflet'
 import {
-  ApiError, arriveHajimena, cancelTrip, completeTrip, createTrip, getProfile,
-  getPublicTrip, getTrip, getTripPositions, listTrips, loadDashboard, login,
-  REFRESH_INTERVAL_MS, startTrip,
+  ApiError, ETA_POLL_INTERVAL_MS, arriveHajimena, cancelTrip, completeTrip, createTrip,
+  getProfile, getPublicTrip, getTrip, getTripEta, getTripPositions, listTrips, loadDashboard,
+  login, REFRESH_INTERVAL_MS, startTrip,
 } from './api'
 import 'leaflet/dist/leaflet.css'
 import './App.css'
@@ -129,9 +129,21 @@ function formatTargetEta(eta) {
   return clk ? `${dur} (Tiba ${clk})${tag}` : `${dur}${tag}`
 }
 
-function etaLabel(trips, vehicleId) {
+function etaLabel(trips, vehicleId, twoWayEtaState = null) {
   const trip = trips.find((item) => item.vehicleId === vehicleId && item.status === 'active')
   if (!trip) return 'Belum ada trip aktif'
+  if (twoWayEtaState?.data && twoWayEtaState.data.trip_id === trip.id
+      && twoWayEtaState.data.eta_status !== 'unsupported_route') {
+    const eta = twoWayEtaState.data
+    if (eta.eta_status === 'available' || eta.eta_status === 'delayed') {
+      const secs = eta.predicted_remaining_seconds ?? (eta.predicted_remaining_minutes != null ? Number(eta.predicted_remaining_minutes) * 60 : null)
+      const dur = formatDurationMinutes(secs)
+      const clk = formatClockWIB(eta.estimated_arrival_time)
+      const suffix = eta.eta_status === 'delayed' ? ' (GPS terlambat)' : ''
+      return clk ? `${dur} • Tiba ${clk}${suffix}` : `${dur}${suffix}`
+    }
+    return twoWayEtaSummaryText(eta.eta_status, eta.message)
+  }
   if (Array.isArray(trip.targets) && trip.targets.length) {
     const parts = trip.targets.map((t) => {
       if (t.eta?.reason === 'target_already_reached') return `${t.name}: Sudah tiba`
@@ -144,6 +156,349 @@ function etaLabel(trips, vehicleId) {
   return Number.isFinite(Number(value)) && value !== null && value !== undefined
     ? `${Math.round(Number(value))} menit`
     : 'Belum tersedia'
+}
+
+const ROUTE_DIRECTIONS = {
+  TK_to_H: {
+    value: 'TK_to_H',
+    label: 'Tanjung Karang ➔ Hajimena',
+    shortLabel: 'Tg. Karang ➔ Hajimena',
+    origin: 'Tanjung Karang',
+    destination: 'Hajimena',
+  },
+  H_to_TK: {
+    value: 'H_to_TK',
+    label: 'Hajimena ➔ Tanjung Karang',
+    shortLabel: 'Hajimena ➔ Tg. Karang',
+    origin: 'Hajimena',
+    destination: 'Tanjung Karang',
+  },
+  legacy: {
+    value: '',
+    label: 'Tanjung Karang ➔ Hajimena ➔ Kotabumi',
+    shortLabel: 'Tg. Karang ➔ Hajimena ➔ Kotabumi',
+    origin: 'Tanjung Karang',
+    destination: 'Kotabumi',
+  },
+}
+
+const TRIP_ROUTE_STORAGE_KEY = 'nexus_trip_routes_v1'
+
+function readTripRouteHint(tripId) {
+  if (!tripId || typeof window === 'undefined') return null
+  try {
+    const raw = window.localStorage?.getItem(TRIP_ROUTE_STORAGE_KEY)
+    if (!raw) return null
+    const map = JSON.parse(raw)
+    return map && typeof map === 'object' ? (map[tripId] ?? null) : null
+  } catch {
+    return null
+  }
+}
+
+function rememberTripRouteHint(tripId, direction) {
+  if (!tripId || !direction || typeof window === 'undefined') return
+  try {
+    const raw = window.localStorage?.getItem(TRIP_ROUTE_STORAGE_KEY)
+    const map = raw ? JSON.parse(raw) : {}
+    const next = map && typeof map === 'object' ? { ...map, [tripId]: direction } : { [tripId]: direction }
+    const keys = Object.keys(next)
+    if (keys.length > 100) {
+      delete next[keys[0]]
+    }
+    window.localStorage?.setItem(TRIP_ROUTE_STORAGE_KEY, JSON.stringify(next))
+  } catch {
+    // Abaikan kuota / pembatasan penyimpanan lokal.
+  }
+}
+
+const TWO_WAY_STATUS_META = {
+  available: { tone: 'mint', badge: 'GPS Aktif', modifier: 'available' },
+  delayed: { tone: 'amber', badge: 'GPS Terlambat', modifier: 'delayed' },
+  offline: { tone: 'rose', badge: 'GPS Offline', modifier: 'offline' },
+  invalid_gps: { tone: 'rose', badge: 'GPS Tidak Valid', modifier: 'offline' },
+  no_active_trip: { tone: 'blue', badge: 'Belum Dimulai', modifier: 'idle' },
+  unsupported_route: { tone: 'slate', badge: 'Rute Koridor Penuh', modifier: 'idle' },
+  unavailable: { tone: 'amber', badge: 'Menunggu GPS', modifier: 'delayed' },
+  arrived: { tone: 'mint', badge: 'Sudah Tiba', modifier: 'available' },
+  error: { tone: 'rose', badge: 'Prediksi Gagal', modifier: 'error' },
+}
+
+function twoWayEtaSummaryText(etaStatus, fallbackMessage = '') {
+  switch (etaStatus) {
+    case 'offline':
+      return 'GPS offline (>60 detik)'
+    case 'invalid_gps':
+      return 'Data GPS tidak valid'
+    case 'no_active_trip':
+      return 'Perjalanan belum dimulai'
+    case 'arrived':
+      return 'Sudah tiba di tujuan'
+    case 'unavailable':
+      return fallbackMessage || 'Menunggu sinyal GPS'
+    case 'error':
+      return 'Prediksi sementara gagal'
+    case 'unsupported_route':
+      return 'Rute koridor penuh'
+    default:
+      return fallbackMessage || 'Belum tersedia'
+  }
+}
+
+function sanitizeTwoWayEta(raw) {
+  if (!raw || typeof raw !== 'object') return null
+  const etaStatus = raw.eta_status || 'unavailable'
+  const canPredict = etaStatus === 'available' || etaStatus === 'delayed'
+  return {
+    ...raw,
+    eta_status: etaStatus,
+    predicted_remaining_seconds: canPredict ? raw.predicted_remaining_seconds : null,
+    predicted_remaining_minutes: canPredict ? raw.predicted_remaining_minutes : null,
+    estimated_arrival_time: canPredict ? raw.estimated_arrival_time : null,
+    model_name: canPredict ? raw.model_name : null,
+    model_version: canPredict ? raw.model_version : null,
+  }
+}
+
+function useTwoWayEta({ token, tripId, enabled = false, fetchOnce = false, onUnauthorized }) {
+  const isActive = Boolean(token && tripId && (enabled || fetchOnce))
+  const [state, setState] = useState({ tripId: null, data: null, loading: false, error: '' })
+  const [retryNonce, setRetryNonce] = useState(0)
+  const onUnauthorizedRef = useRef(onUnauthorized)
+
+  useEffect(() => {
+    onUnauthorizedRef.current = onUnauthorized
+  }, [onUnauthorized])
+
+  useEffect(() => {
+    if (!isActive) return undefined
+
+    let disposed = false
+    let intervalId = null
+    let currentController = null
+
+    const stopPolling = () => {
+      if (intervalId) {
+        clearInterval(intervalId)
+        intervalId = null
+      }
+    }
+
+    async function fetchEta({ silent = false } = {}) {
+      if (disposed) return
+      currentController?.abort()
+      const controller = new AbortController()
+      currentController = controller
+      if (!silent) {
+        setState((prev) => ({
+          tripId,
+          data: prev.tripId === tripId ? prev.data : null,
+          loading: true,
+          error: '',
+        }))
+      }
+      try {
+        const res = await getTripEta(token, tripId, { signal: controller.signal })
+        if (disposed) return
+        const clean = sanitizeTwoWayEta(res)
+        if (clean?.route_direction === 'H_to_TK' || clean?.route_direction === 'TK_to_H') {
+          rememberTripRouteHint(tripId, clean.route_direction)
+        } else if (clean?.eta_status === 'unsupported_route') {
+          rememberTripRouteHint(tripId, 'legacy')
+        }
+        setState({ tripId, data: clean, loading: false, error: '' })
+        if (['unsupported_route', 'arrived'].includes(clean?.eta_status)) {
+          stopPolling()
+        }
+      } catch (err) {
+        if (disposed || err?.name === 'AbortError') return
+        if (err instanceof ApiError && err.status === 401) {
+          stopPolling()
+          setState({ tripId, data: null, loading: false, error: '' })
+          onUnauthorizedRef.current?.()
+          return
+        }
+        // Jangan tampilkan ETA lama ketika koneksi/API gagal.
+        setState({
+          tripId,
+          data: null,
+          loading: false,
+          error: err?.message || 'Gagal memuat prediksi ETA dari server.',
+        })
+      }
+    }
+
+    void fetchEta({ silent: false })
+    if (enabled) {
+      intervalId = setInterval(() => {
+        void fetchEta({ silent: true })
+      }, ETA_POLL_INTERVAL_MS)
+    }
+
+    return () => {
+      disposed = true
+      stopPolling()
+      currentController?.abort()
+    }
+  }, [isActive, token, tripId, enabled, fetchOnce, retryNonce])
+
+  const retry = () => setRetryNonce((n) => n + 1)
+  if (!isActive || state.tripId !== tripId) {
+    return { data: null, loading: isActive, error: '', retry }
+  }
+  return { data: state.data, loading: state.loading, error: state.error, retry }
+}
+
+function TwoWayEtaPanel({ state, vehiclePlate = '', modal = false }) {
+  const { data, loading, error, retry } = state || {}
+  if (!state || (!loading && !error && !data)) return null
+  if (data?.eta_status === 'unsupported_route') return null
+
+  const etaStatus = data?.eta_status
+  const statusMeta = TWO_WAY_STATUS_META[etaStatus] ?? { tone: 'amber', badge: 'Memeriksa', modifier: 'idle' }
+  const routeInfo = ROUTE_DIRECTIONS[data?.route_direction] ?? null
+  const routeTitle = data?.origin && data?.destination
+    ? `${data.origin} ➔ ${data.destination}`
+    : routeInfo?.label || 'Rute Dua Arah (Hajimena ↔ Tanjung Karang)'
+  const showPrediction = (etaStatus === 'available' || etaStatus === 'delayed')
+    && (data?.predicted_remaining_seconds != null || data?.predicted_remaining_minutes != null)
+  const remainingSecs = data?.predicted_remaining_seconds
+    ?? (data?.predicted_remaining_minutes != null ? Number(data.predicted_remaining_minutes) * 60 : null)
+  const arrivalWib = formatClockWIB(data?.estimated_arrival_time)
+  const cardMod = error ? 'error' : statusMeta.modifier
+
+  return (
+    <section
+      className={`eta-panel-card ${modal ? 'eta-panel-card--modal' : ''} eta-panel-card--${cardMod}`}
+      aria-label="Prediksi ETA Dua Arah"
+    >
+      <div className="eta-panel-header">
+        <div className="eta-panel-title">
+          <span className="eta-panel-icon"><Clock3 size={18} /></span>
+          <div>
+            <strong>
+              Prediksi ETA Perjalanan
+              {vehiclePlate ? ` — ${vehiclePlate}` : data?.device_id ? ` — ${data.device_id}` : ''}
+            </strong>
+            <div className="eta-panel-route">
+              <Route size={13} />
+              <span>{routeTitle}</span>
+              {data?.device_id && vehiclePlate && <span>&bull; Alat: {data.device_id}</span>}
+            </div>
+          </div>
+        </div>
+        {error ? (
+          <StatusPill tone="rose">Koneksi Terputus</StatusPill>
+        ) : loading && !data ? (
+          <StatusPill tone="amber">Memuat ETA...</StatusPill>
+        ) : (
+          <StatusPill tone={statusMeta.tone}>{statusMeta.badge}</StatusPill>
+        )}
+      </div>
+
+      {loading && !data && !error && (
+        <div className="eta-panel-notice">
+          <span style={{ display: 'inline-flex', alignItems: 'center', gap: '8px' }}>
+            <LoaderCircle size={15} className="spin" />
+            Mengambil prediksi ETA dari model server...
+          </span>
+        </div>
+      )}
+
+      {error && (
+        <div className="eta-panel-notice eta-panel-notice--danger" role="alert">
+          <span>{error}</span>
+          <button type="button" className="eta-retry-btn" onClick={retry}>
+            <RefreshCw size={13} /> Coba Lagi
+          </button>
+        </div>
+      )}
+
+      {!error && showPrediction && (
+        <>
+          <div className="eta-panel-main">
+            <div className="eta-panel-metric">
+              <span className="eta-panel-metric-label">Sisa Waktu Tempuh</span>
+              <strong className="eta-panel-metric-value">{formatDurationMinutes(remainingSecs)}</strong>
+            </div>
+            <div className="eta-panel-clock">
+              <span>Perkiraan Tiba (WIB)</span>
+              <strong>{arrivalWib || '—'}</strong>
+            </div>
+          </div>
+          {etaStatus === 'delayed' && (
+            <div className="eta-panel-notice eta-panel-notice--warning" role="status">
+              <span>{data?.message || 'GPS terlambat (>30 detik); ETA telah dikoreksi sesuai usia data.'}</span>
+            </div>
+          )}
+        </>
+      )}
+
+      {!error && data && !showPrediction && (
+        <div
+          className={`eta-panel-notice ${
+            ['offline', 'invalid_gps', 'error'].includes(etaStatus)
+              ? 'eta-panel-notice--danger'
+              : etaStatus === 'unavailable'
+                ? 'eta-panel-notice--warning'
+                : ''
+          }`}
+          role="status"
+        >
+          <span>
+            {etaStatus === 'offline'
+              ? (data.message || 'GPS tidak aktif (>60 detik). Prediksi ETA dinonaktifkan hingga sinyal kembali.')
+              : etaStatus === 'invalid_gps'
+                ? (data.message || 'GPS terbaru tidak valid; menunggu posisi GPS valid.')
+                : etaStatus === 'no_active_trip'
+                  ? (data.message || 'Perjalanan belum aktif. Mulai perjalanan untuk melihat ETA langsung.')
+                  : etaStatus === 'arrived'
+                    ? (data.message || 'Perjalanan telah diselesaikan operator.')
+                    : etaStatus === 'error'
+                      ? (data.message || 'Prediksi ETA sementara gagal; silakan coba lagi.')
+                      : (data.message || 'Belum ada data GPS valid untuk perjalanan aktif.')}
+          </span>
+          {etaStatus === 'error' && (
+            <button type="button" className="eta-retry-btn" onClick={retry}>
+              <RefreshCw size={13} /> Coba Lagi
+            </button>
+          )}
+        </div>
+      )}
+
+      {data && !error && (
+        <div className="eta-panel-meta">
+          <div className="eta-panel-meta-item">
+            <span>Pembaruan GPS</span>
+            <strong>
+              {data.gps_age_seconds != null
+                ? `${formatAge(data.gps_age_seconds)} lalu`
+                : 'Belum ada GPS'}
+            </strong>
+          </div>
+          <div className="eta-panel-meta-item">
+            <span>Waktu GPS Terakhir (WIB)</span>
+            <strong>{data.gps_observed_at ? formatTime(data.gps_observed_at) : '—'}</strong>
+          </div>
+          <div className="eta-panel-meta-item">
+            <span>Model Prediksi</span>
+            <strong>
+              {showPrediction
+                ? `${data.model_name === 'random_forest' || String(data.model_name || '').includes('rf') ? 'Random Forest' : (data.model_name || 'Random Forest')}${data.model_version ? ` (${data.model_version})` : ''}`
+                : 'Nonaktif saat tidak tersedia'}
+            </strong>
+          </div>
+        </div>
+      )}
+
+      <div className="eta-panel-footer">
+        <span>Pembaruan otomatis setiap 10 detik saat perjalanan aktif</span>
+        {data?.prediction_generated_at && (
+          <span>Terakhir dicek: {formatClockWIB(data.prediction_generated_at) || formatTime(data.prediction_generated_at)}</span>
+        )}
+      </div>
+    </section>
+  )
 }
 
 function StatusPill({ children, tone = 'mint' }) {
@@ -679,7 +1034,7 @@ function WarningBanner({ message }) {
   return <div className="api-warning" role="status"><AlertTriangle size={18} />{message}</div>
 }
 
-function Dashboard({ data, sync, onRefresh, onNavigate, search, setSearch, filter, setFilter }) {
+function Dashboard({ data, sync, token, onRefresh, onNavigate, onUnauthorized, search, setSearch, filter, setFilter }) {
   const [selectedId, setSelectedId] = useState(null)
   const [focusKey, setFocusKey] = useState(0)
   const { vehicles, trips, targets } = data
@@ -694,22 +1049,50 @@ function Dashboard({ data, sync, onRefresh, onNavigate, search, setSearch, filte
   const activeVehicleTrip = trips.find(
     (trip) => trip.status === 'active' && (!selectedVehicle || trip.vehicleId === selectedVehicle.id),
   ) ?? trips.find((trip) => trip.status === 'active') ?? null
-  const activeEtaTarget = activeVehicleTrip?.targets?.find(
-    (target) => target.eta && target.eta.status !== 'unavailable' && target.eta.predicted_duration_seconds != null,
-  ) ?? null
-  const etaMinutesOnly = activeEtaTarget
+  const hasLegacyTargets = Array.isArray(activeVehicleTrip?.targets) && activeVehicleTrip.targets.length > 0
+  const twoWayEta = useTwoWayEta({
+    token,
+    tripId: activeVehicleTrip?.id,
+    enabled: Boolean(token && activeVehicleTrip?.id && !hasLegacyTargets),
+    onUnauthorized,
+  })
+  const twoWaySupported = Boolean(activeVehicleTrip && !hasLegacyTargets && twoWayEta.data?.eta_status !== 'unsupported_route')
+  const twoWayPredicted = twoWaySupported && ['available', 'delayed'].includes(twoWayEta.data?.eta_status)
+    && (twoWayEta.data?.predicted_remaining_minutes != null || twoWayEta.data?.predicted_remaining_seconds != null)
+
+  const activeEtaTarget = hasLegacyTargets
+    ? activeVehicleTrip?.targets?.find(
+      (target) => target.eta && target.eta.status !== 'unavailable' && target.eta.predicted_duration_seconds != null,
+    ) ?? null
+    : null
+  const twoWayMinutesOnly = twoWayPredicted
+    ? Math.max(0, Math.round(
+      twoWayEta.data.predicted_remaining_minutes != null
+        ? Number(twoWayEta.data.predicted_remaining_minutes)
+        : Number(twoWayEta.data.predicted_remaining_seconds) / 60,
+    ))
+    : null
+  const legacyMinutesOnly = activeEtaTarget
     ? Math.max(0, Math.round(Number(activeEtaTarget.eta.predicted_duration_seconds) / 60))
     : null
   const etaStatValue = sync.loading
     ? '—'
-    : etaMinutesOnly !== null
-      ? etaMinutesOnly
-      : '—'
-  const etaStatDetail = activeEtaTarget
-    ? `menit ke ${activeEtaTarget.name} • ${formatClockWIB(activeEtaTarget.eta.predicted_arrival_at) ?? 'Aktif'}`
-    : activeVehicleTrip
-      ? 'Menunggu sinyal GPS terbaru'
-      : 'Tampil saat perjalanan dimulai'
+    : twoWaySupported
+      ? (twoWayMinutesOnly !== null ? twoWayMinutesOnly : '—')
+      : (legacyMinutesOnly !== null ? legacyMinutesOnly : '—')
+  const etaStatDetail = twoWaySupported
+    ? twoWayEta.error
+      ? 'Koneksi ETA terganggu'
+      : twoWayPredicted
+        ? `menit ke ${twoWayEta.data.destination || 'tujuan'} • ${formatClockWIB(twoWayEta.data.estimated_arrival_time) ?? 'Aktif'}`
+        : twoWayEta.loading
+          ? 'Memuat prediksi ETA...'
+          : twoWayEtaSummaryText(twoWayEta.data?.eta_status, twoWayEta.data?.message)
+    : activeEtaTarget
+      ? `menit ke ${activeEtaTarget.name} • ${formatClockWIB(activeEtaTarget.eta.predicted_arrival_at) ?? 'Aktif'}`
+      : activeVehicleTrip
+        ? 'Menunggu sinyal GPS terbaru'
+        : 'Tampil saat perjalanan dimulai'
   const warning = sync.error || data.warning
 
   return (
@@ -789,7 +1172,7 @@ function Dashboard({ data, sync, onRefresh, onNavigate, search, setSearch, filte
             <div><span>Data diterima</span><strong>{formatTime(selectedVehicle?.receivedAt)}</strong></div>
             <div><span>Pesan perangkat terakhir</span><strong>{formatTime(selectedVehicle?.lastSeenAt)}</strong></div>
             <div><span>Pesan GPS terbaru</span><strong>{({ valid: 'Fix valid', invalid: 'Belum fix', no_data: 'Belum ada pesan' })[selectedVehicle?.gpsStatus] ?? '—'}</strong></div>
-            <div><span>ETA ke tujuan</span><strong>{etaLabel(trips, selectedVehicle?.id)}</strong></div>
+            <div><span>ETA ke tujuan</span><strong>{etaLabel(trips, selectedVehicle?.id, twoWayEta)}</strong></div>
           </div>
         </div>
         <div className="detail-card">
@@ -808,6 +1191,13 @@ function Dashboard({ data, sync, onRefresh, onNavigate, search, setSearch, filte
           </div>
         </div>
       </div>
+
+      {twoWaySupported && (
+        <TwoWayEtaPanel
+          state={twoWayEta}
+          vehiclePlate={selectedVehicle?.plate}
+        />
+      )}
     </>
   )
 }
@@ -924,8 +1314,9 @@ function TripStatusPill({ status }) {
   return <StatusPill tone="amber">{status}</StatusPill>
 }
 
-function TripDetailModal({ trip, token, onClose, onUpdated }) {
+function TripDetailModal({ trip, token, onClose, onUpdated, onUnauthorized }) {
   const [loading, setLoading] = useState(false)
+  const [loadedTripId, setLoadedTripId] = useState(null)
   const [detail, setDetail] = useState(trip)
   const [positions, setPositions] = useState([])
   const [error, setError] = useState('')
@@ -943,9 +1334,18 @@ function TripDetailModal({ trip, token, onClose, onUpdated }) {
         if (active) {
           setDetail(tripData)
           setPositions(posData || [])
+          setLoadedTripId(trip.trip_id)
+          if (Array.isArray(tripData?.targets) && tripData.targets.length > 0) {
+            rememberTripRouteHint(trip.trip_id, 'legacy')
+          }
         }
       } catch (err) {
         if (active) {
+          if (err instanceof ApiError && err.status === 401) {
+            onUnauthorized?.()
+            return
+          }
+          setLoadedTripId(trip.trip_id)
           if (err.status === 403 || err.status === 404) {
             setError('Akses ditolak: Anda tidak memiliki izin untuk melihat detail kendaraan atau perjalanan ini.')
           } else {
@@ -956,7 +1356,25 @@ function TripDetailModal({ trip, token, onClose, onUpdated }) {
     }
     loadData()
     return () => { active = false }
-  }, [trip.trip_id, token])
+  }, [trip.trip_id, token, onUnauthorized])
+
+  const detailLoaded = loadedTripId === trip.trip_id
+
+  const isLegacyCorridor = Array.isArray(detail.targets) && detail.targets.length > 0
+  const hintedDirection = detail.eta_route_direction ?? trip.eta_route_direction ?? readTripRouteHint(detail.trip_id)
+  const twoWayEta = useTwoWayEta({
+    token,
+    tripId: detail.trip_id,
+    enabled: Boolean(detailLoaded && !isLegacyCorridor && detail.status === 'active' && hintedDirection !== 'legacy'),
+    fetchOnce: Boolean(detailLoaded && !isLegacyCorridor && detail.status !== 'active' && hintedDirection !== 'legacy'),
+    onUnauthorized,
+  })
+  const resolvedDirection = twoWayEta.data?.route_direction
+    ?? (hintedDirection && hintedDirection !== 'legacy' ? hintedDirection : null)
+  const isTwoWayRoute = !isLegacyCorridor
+    && (resolvedDirection === 'H_to_TK' || resolvedDirection === 'TK_to_H')
+    && twoWayEta.data?.eta_status !== 'unsupported_route'
+  const routeInfo = ROUTE_DIRECTIONS[resolvedDirection] ?? null
 
   const handleStart = async () => {
     setLoading(true)
@@ -967,6 +1385,10 @@ function TripDetailModal({ trip, token, onClose, onUpdated }) {
       setDetail((prev) => ({ ...prev, status: 'active', started_at: new Date().toISOString() }))
       onUpdated()
     } catch (err) {
+      if (err instanceof ApiError && err.status === 401) {
+        onUnauthorized?.()
+        return
+      }
       if (err.status === 403 || err.status === 404) {
         setError('Akses ditolak: Tidak dapat memulai perjalanan untuk kendaraan ini.')
       } else {
@@ -985,6 +1407,10 @@ function TripDetailModal({ trip, token, onClose, onUpdated }) {
       setDetail((prev) => ({ ...prev, arrived_hajimena_at: res.arrived_hajimena_at }))
       onUpdated()
     } catch (err) {
+      if (err instanceof ApiError && err.status === 401) {
+        onUnauthorized?.()
+        return
+      }
       if (err.status === 403 || err.status === 404) {
         setError('Akses ditolak: Tidak dapat mencatat kedatangan Hajimena.')
       } else {
@@ -1003,6 +1429,10 @@ function TripDetailModal({ trip, token, onClose, onUpdated }) {
       setDetail((prev) => ({ ...prev, status: 'completed', ended_at: res.ended_at }))
       onUpdated()
     } catch (err) {
+      if (err instanceof ApiError && err.status === 401) {
+        onUnauthorized?.()
+        return
+      }
       if (err.status === 403 || err.status === 404) {
         setError('Akses ditolak: Tidak dapat menyelesaikan perjalanan.')
       } else {
@@ -1022,6 +1452,10 @@ function TripDetailModal({ trip, token, onClose, onUpdated }) {
       setDetail((prev) => ({ ...prev, status: 'canceled', ended_at: res.ended_at }))
       onUpdated()
     } catch (err) {
+      if (err instanceof ApiError && err.status === 401) {
+        onUnauthorized?.()
+        return
+      }
       if (err.status === 403 || err.status === 404) {
         setError('Akses ditolak: Tidak dapat membatalkan perjalanan.')
       } else {
@@ -1079,7 +1513,7 @@ function TripDetailModal({ trip, token, onClose, onUpdated }) {
                 </button>
               </div>
               <p className="public-token-warning">
-                Bagikan tautan pelacakan ini kepada penumpang. Kode ini hanya dibuat satu kali dan akan otomatis dicabut saat armada tiba & perjalanan diselesaikan di Kotabumi demi menjaga privasi.
+                Bagikan tautan pelacakan ini kepada penumpang. Kode ini hanya dibuat satu kali dan akan otomatis dicabut saat armada tiba & perjalanan diselesaikan demi menjaga privasi.
               </p>
             </div>
           )}
@@ -1101,15 +1535,38 @@ function TripDetailModal({ trip, token, onClose, onUpdated }) {
               <span>Waktu Mulai</span>
               <strong>{formatTime(detail.started_at)}</strong>
             </div>
-            <div className="trip-info-item">
-              <span>Kedatangan Hajimena</span>
-              <strong>{detail.arrived_hajimena_at ? `Tiba: ${formatTime(detail.arrived_hajimena_at)}` : 'Belum tiba'}</strong>
-            </div>
-            <div className="trip-info-item">
-              <span>Waktu Selesai (Kotabumi)</span>
-              <strong>{formatTime(detail.ended_at)}</strong>
-            </div>
+            {isTwoWayRoute ? (
+              <>
+                <div className="trip-info-item">
+                  <span>Rute & Arah Perjalanan</span>
+                  <strong>{routeInfo?.label || `${twoWayEta.data?.origin || 'Asal'} ➔ ${twoWayEta.data?.destination || 'Tujuan'}`}</strong>
+                </div>
+                <div className="trip-info-item">
+                  <span>Waktu Selesai</span>
+                  <strong>{formatTime(detail.ended_at)}</strong>
+                </div>
+              </>
+            ) : (
+              <>
+                <div className="trip-info-item">
+                  <span>Kedatangan Hajimena</span>
+                  <strong>{detail.arrived_hajimena_at ? `Tiba: ${formatTime(detail.arrived_hajimena_at)}` : 'Belum tiba'}</strong>
+                </div>
+                <div className="trip-info-item">
+                  <span>Waktu Selesai (Kotabumi)</span>
+                  <strong>{formatTime(detail.ended_at)}</strong>
+                </div>
+              </>
+            )}
           </div>
+
+          {!isLegacyCorridor && (isTwoWayRoute || twoWayEta.loading || twoWayEta.error) && (
+            <TwoWayEtaPanel
+              state={twoWayEta}
+              vehiclePlate={detail.plate_number || trip.plate_number}
+              modal
+            />
+          )}
 
           {Array.isArray(detail.targets) && detail.targets.length > 0 && (
             <div className="trip-modal-section" style={{ marginTop: '12px' }}>
@@ -1145,7 +1602,19 @@ function TripDetailModal({ trip, token, onClose, onUpdated }) {
                 </button>
               )}
 
-              {detail.status === 'active' && !detail.arrived_hajimena_at && (
+              {detail.status === 'active' && isTwoWayRoute && (
+                <button
+                  type="button"
+                  className="trip-btn-action trip-btn-action--complete"
+                  onClick={handleComplete}
+                  disabled={loading}
+                >
+                  <CheckCircle2 size={15} />
+                  <span>Selesaikan Perjalanan ({routeInfo?.destination || 'Tiba'})</span>
+                </button>
+              )}
+
+              {detail.status === 'active' && !isTwoWayRoute && !detail.arrived_hajimena_at && (
                 <button
                   type="button"
                   className="trip-btn-action trip-btn-action--arrive"
@@ -1157,7 +1626,7 @@ function TripDetailModal({ trip, token, onClose, onUpdated }) {
                 </button>
               )}
 
-              {detail.status === 'active' && detail.arrived_hajimena_at && (
+              {detail.status === 'active' && !isTwoWayRoute && detail.arrived_hajimena_at && (
                 <button
                   type="button"
                   className="trip-btn-action trip-btn-action--complete"
@@ -1183,7 +1652,9 @@ function TripDetailModal({ trip, token, onClose, onUpdated }) {
 
               {detail.status === 'completed' && (
                 <span style={{ fontSize: '12px', color: '#276b42', fontWeight: 600 }}>
-                  Perjalanan telah selesai di Kotabumi. Kode publik penumpang telah dinonaktifkan.
+                  {isTwoWayRoute
+                    ? `Perjalanan rute ${routeInfo?.label || ''} telah selesai. Kode publik penumpang telah dinonaktifkan.`
+                    : 'Perjalanan telah selesai di Kotabumi. Kode publik penumpang telah dinonaktifkan.'}
                 </span>
               )}
             </div>
@@ -1234,8 +1705,9 @@ function TripDetailModal({ trip, token, onClose, onUpdated }) {
   )
 }
 
-function CreateTripModal({ token, vehicles, onClose, onCreated }) {
+function CreateTripModal({ token, vehicles, onClose, onCreated, onUnauthorized }) {
   const [selectedVehicle, setSelectedVehicle] = useState(vehicles[0]?.id || '')
+  const [routeDirection, setRouteDirection] = useState('TK_to_H')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
 
@@ -1245,10 +1717,17 @@ function CreateTripModal({ token, vehicles, onClose, onCreated }) {
     setBusy(true)
     setError('')
     try {
-      await createTrip(token, selectedVehicle)
+      const created = await createTrip(token, selectedVehicle, {
+        etaRouteDirection: routeDirection || null,
+      })
+      rememberTripRouteHint(created?.trip_id, routeDirection || 'legacy')
       onCreated()
       onClose()
     } catch (err) {
+      if (err instanceof ApiError && err.status === 401) {
+        onUnauthorized?.()
+        return
+      }
       if (err.status === 403 || err.status === 404) {
         setError('Akses ditolak: Anda tidak memiliki wewenang untuk kendaraan ini.')
       } else {
@@ -1296,10 +1775,23 @@ function CreateTripModal({ token, vehicles, onClose, onCreated }) {
               </select>
             </div>
             <div className="create-trip-field">
-              <label>Rute & Koridor</label>
-              <div style={{ fontSize: '13px', color: '#2b503e', background: '#f5faf3', padding: '10px 14px', borderRadius: '8px', border: '1px solid #dce8d6' }}>
-                <strong>Koridor Lampung</strong>: Tanjung Karang ➔ Hajimena ➔ Kotabumi
-              </div>
+              <label htmlFor="route-direction-select">Rute & Arah Perjalanan</label>
+              <select
+                id="route-direction-select"
+                className="create-trip-select"
+                value={routeDirection}
+                onChange={(e) => setRouteDirection(e.target.value)}
+                disabled={busy}
+              >
+                <option value="TK_to_H">Tanjung Karang ➔ Hajimena (ETA Random Forest)</option>
+                <option value="H_to_TK">Hajimena ➔ Tanjung Karang (ETA Random Forest)</option>
+                <option value="">Koridor Penuh: Tanjung Karang ➔ Hajimena ➔ Kotabumi</option>
+              </select>
+              <small style={{ color: '#5c7265', fontSize: '11px', marginTop: '4px', lineHeight: 1.45 }}>
+                {routeDirection
+                  ? 'Perjalanan dua arah menggunakan model AI Random Forest tanpa titik singgah Kotabumi.'
+                  : 'Koridor penuh memakai alur tiga titik (Tanjung Karang ➔ Hajimena ➔ Kotabumi) dan tidak memakai model ETA dua arah.'}
+              </small>
             </div>
           </div>
           <div className="create-trip-actions">
@@ -1316,7 +1808,40 @@ function CreateTripModal({ token, vehicles, onClose, onCreated }) {
   )
 }
 
-function TripManagementPage({ token, vehicles = [], onTripUpdated }) {
+function TripCorridorFlow({ trip, className = '' }) {
+  const dir = trip.eta_route_direction ?? readTripRouteHint(trip.trip_id)
+  if (dir === 'H_to_TK') {
+    return (
+      <div className={`trip-corridor-flow ${className}`}>
+        <span>Hajimena</span>
+        <span className="trip-corridor-arrow">➔</span>
+        <span>Tg. Karang</span>
+      </div>
+    )
+  }
+  if (dir === 'TK_to_H') {
+    return (
+      <div className={`trip-corridor-flow ${className}`}>
+        <span>Tg. Karang</span>
+        <span className="trip-corridor-arrow">➔</span>
+        <span>Hajimena</span>
+      </div>
+    )
+  }
+  return (
+    <div className={`trip-corridor-flow ${className}`}>
+      <span>Tg. Karang</span>
+      <span className="trip-corridor-arrow">➔</span>
+      <strong style={{ color: trip.arrived_hajimena_at ? '#2d784c' : 'inherit' }}>
+        {trip.arrived_hajimena_at ? 'Hajimena (Tiba)' : 'Hajimena'}
+      </strong>
+      <span className="trip-corridor-arrow">➔</span>
+      <span>Kotabumi</span>
+    </div>
+  )
+}
+
+function TripManagementPage({ token, vehicles = [], onTripUpdated, onUnauthorized }) {
   const [trips, setTrips] = useState([])
   const [filter, setFilter] = useState('Semua')
   const [loading, setLoading] = useState(true)
@@ -1335,6 +1860,10 @@ function TripManagementPage({ token, vehicles = [], onTripUpdated }) {
         if (active) setTrips(data)
       } catch (err) {
         if (active) {
+          if (err instanceof ApiError && err.status === 401) {
+            onUnauthorized?.()
+            return
+          }
           if (err.status === 403) {
             setErrorBanner('Akses ditolak: Akun Anda tidak memiliki hak membaca riwayat perjalanan ini.')
           } else {
@@ -1347,7 +1876,7 @@ function TripManagementPage({ token, vehicles = [], onTripUpdated }) {
     }
     load()
     return () => { active = false }
-  }, [filter, token, refreshTrigger])
+  }, [filter, token, refreshTrigger, onUnauthorized])
 
   const counts = useMemo(() => {
     return {
@@ -1444,15 +1973,7 @@ function TripManagementPage({ token, vehicles = [], onTripUpdated }) {
                         <TripStatusPill status={trip.status} />
                       </td>
                       <td>
-                        <div className="trip-corridor-flow">
-                          <span>Tg. Karang</span>
-                          <span className="trip-corridor-arrow">➔</span>
-                          <strong style={{ color: trip.arrived_hajimena_at ? '#2d784c' : 'inherit' }}>
-                            {trip.arrived_hajimena_at ? 'Hajimena (Tiba)' : 'Hajimena'}
-                          </strong>
-                          <span className="trip-corridor-arrow">➔</span>
-                          <span>Kotabumi</span>
-                        </div>
+                        <TripCorridorFlow trip={trip} />
                       </td>
                       <td>{formatTime(trip.started_at)}</td>
                       <td>{formatTime(trip.ended_at)}</td>
@@ -1497,15 +2018,7 @@ function TripManagementPage({ token, vehicles = [], onTripUpdated }) {
                     <TripStatusPill status={trip.status} />
                   </div>
                   <div className="trip-mobile-card-id">{trip.trip_id}</div>
-                  <div className="trip-corridor-flow trip-mobile-corridor">
-                    <span>Tg. Karang</span>
-                    <span className="trip-corridor-arrow">➔</span>
-                    <strong style={{ color: trip.arrived_hajimena_at ? '#2d784c' : 'inherit' }}>
-                      {trip.arrived_hajimena_at ? 'Hajimena (Tiba)' : 'Hajimena'}
-                    </strong>
-                    <span className="trip-corridor-arrow">➔</span>
-                    <span>Kotabumi</span>
-                  </div>
+                  <TripCorridorFlow trip={trip} className="trip-mobile-corridor" />
                   <div className="trip-mobile-times">
                     <div>
                       <span>Mulai</span>
@@ -1544,6 +2057,7 @@ function TripManagementPage({ token, vehicles = [], onTripUpdated }) {
             setRefreshTrigger((k) => k + 1)
             onTripUpdated?.()
           }}
+          onUnauthorized={onUnauthorized}
         />
       )}
 
@@ -1556,6 +2070,7 @@ function TripManagementPage({ token, vehicles = [], onTripUpdated }) {
             setRefreshTrigger((k) => k + 1)
             onTripUpdated?.()
           }}
+          onUnauthorized={onUnauthorized}
         />
       )}
     </>
@@ -1701,7 +2216,7 @@ function PassengerTrackPage({ code, onBack }) {
             </span>
             <h3>Perjalanan Telah Selesai</h3>
             <p>
-              Armada telah tiba di tujuan akhir (Kotabumi) dan perjalanan telah resmi diselesaikan. Sesuai kebijakan privasi, kode akses publik untuk perjalanan ini telah dinonaktifkan.
+              Armada telah tiba di tujuan akhir dan perjalanan telah resmi diselesaikan. Sesuai kebijakan privasi, kode akses publik untuk perjalanan ini telah dinonaktifkan.
             </p>
             <button type="button" className="floating-card-action" onClick={onBack} style={{ marginTop: '10px' }}>
               Kembali ke Menu Utama
@@ -1755,7 +2270,9 @@ function PassengerTrackPage({ code, onBack }) {
         <div className="passenger-hero">
           <h1>Pelacakan Perjalanan Langsung</h1>
           <p>
-            Rute koridor Lampung &bull; Tanjung Karang ➔ Hajimena ➔ Kotabumi &bull; Data live dari alat IoT
+            {targets.length
+              ? 'Rute koridor Lampung • Tanjung Karang ➔ Hajimena ➔ Kotabumi • Data live dari alat IoT'
+              : 'Rute perjalanan aktif • Hajimena ↔ Tanjung Karang • Data posisi live dari perangkat GPS'}
           </p>
         </div>
 
@@ -1775,32 +2292,55 @@ function PassengerTrackPage({ code, onBack }) {
           onCenter={() => setFocusKey((k) => k + 1)}
         />
 
-        <div className="passenger-targets-grid">
-          {targets.map((target) => (
-            <div key={target.name} className="passenger-target-card">
+        {targets.length > 0 ? (
+          <div className="passenger-targets-grid">
+            {targets.map((target) => (
+              <div key={target.name} className="passenger-target-card">
+                <div className="passenger-target-header">
+                  <strong>Target: {target.name}</strong>
+                  <StatusPill tone={target.name === 'Hajimena' && trip?.arrived_hajimena_at ? 'mint' : 'amber'}>
+                    {target.name === 'Hajimena' && trip?.arrived_hajimena_at ? 'Sudah Tiba' : 'Menuju Titik'}
+                  </StatusPill>
+                </div>
+                <div className="passenger-target-stats">
+                  <div className="passenger-target-stat">
+                    <span>Sisa Jarak Garis Lurus</span>
+                    <strong>
+                      {target.remainingMeters !== null && target.remainingMeters !== undefined
+                        ? `${(target.remainingMeters / 1000).toFixed(1)} km`
+                        : '—'}
+                    </strong>
+                  </div>
+                  <div className="passenger-target-stat">
+                    <span>Estimasi Tiba (ETA)</span>
+                    <strong>{formatTargetEta(target.eta)}</strong>
+                  </div>
+                </div>
+              </div>
+            ))}
+          </div>
+        ) : (
+          <div className="passenger-targets-grid">
+            <div className="passenger-target-card">
               <div className="passenger-target-header">
-                <strong>Target: {target.name}</strong>
-                <StatusPill tone={target.name === 'Hajimena' && trip?.arrived_hajimena_at ? 'mint' : 'amber'}>
-                  {target.name === 'Hajimena' && trip?.arrived_hajimena_at ? 'Sudah Tiba' : 'Menuju Titik'}
+                <strong>Pembaruan Posisi GPS Langsung</strong>
+                <StatusPill tone={statusTone(vehicleObj.locationStatus)}>
+                  {statusText[vehicleObj.locationStatus] ?? vehicleObj.locationStatus}
                 </StatusPill>
               </div>
               <div className="passenger-target-stats">
                 <div className="passenger-target-stat">
-                  <span>Sisa Jarak Garis Lurus</span>
-                  <strong>
-                    {target.remainingMeters !== null && target.remainingMeters !== undefined
-                      ? `${(target.remainingMeters / 1000).toFixed(1)} km`
-                      : '—'}
-                  </strong>
+                  <span>Kecepatan Armada</span>
+                  <strong>{formatSpeed(vehicleObj.speed)}</strong>
                 </div>
                 <div className="passenger-target-stat">
-                  <span>Estimasi Tiba (ETA)</span>
-                  <strong>{formatTargetEta(target.eta)}</strong>
+                  <span>Pembaruan Terakhir</span>
+                  <strong>{vehicleObj.observedAt ? formatTime(vehicleObj.observedAt) : 'Menunggu GPS'}</strong>
                 </div>
               </div>
             </div>
-          ))}
-        </div>
+          </div>
+        )}
       </main>
     </div>
   )
@@ -2190,6 +2730,14 @@ function App() {
     }
   }
 
+  const handleAuthExpired = () => {
+    clearSavedSession()
+    setToken(null)
+    setProfile(null)
+    setData(emptyData)
+    setLoginError('Sesi berakhir atau tidak memiliki izin. Silakan masuk kembali.')
+  }
+
   const navigate = (nextPage) => { setPage(nextPage); setMenuOpen(false) }
 
   if (passengerCode) {
@@ -2273,8 +2821,10 @@ function App() {
                 <Dashboard
                   data={data}
                   sync={sync}
+                  token={token}
                   onRefresh={() => setRefreshKey((key) => key + 1)}
                   onNavigate={navigate}
+                  onUnauthorized={handleAuthExpired}
                   search={search}
                   setSearch={setSearch}
                   filter={filter}
@@ -2285,6 +2835,7 @@ function App() {
                   token={token}
                   vehicles={data.vehicles}
                   onTripUpdated={() => setRefreshKey((key) => key + 1)}
+                  onUnauthorized={handleAuthExpired}
                 />
               ) : <SecondaryPage page={page} data={data} sync={sync} />}
             </motion.div>

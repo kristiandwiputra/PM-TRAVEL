@@ -1884,3 +1884,217 @@ fieldset:disabled .login-submit { opacity: .7; cursor: progress; transform: none
   .trip-btn-action { flex: 1 1 100%; }
   .public-token-code { font-size: 13px; }
 }
+
+/* Two-Way Random Forest ETA Card (NEXUS-native tokens) */
+.eta-panel-card {
+  margin-top: 22px;
+  padding: 20px 22px;
+  border: 1px solid #dce5d7;
+  border-radius: 16px;
+  background: #ffffff;
+  box-shadow: 0 8px 22px -12px rgba(24, 62, 50, 0.12);
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.eta-panel-card--modal {
+  margin-top: 0;
+  padding: 16px 18px;
+  background: #fcfdfb;
+  box-shadow: none;
+}
+
+.eta-panel-card--delayed {
+  border-color: #eed69c;
+  background: #fffdf7;
+}
+
+.eta-panel-card--offline,
+.eta-panel-card--error {
+  border-color: #f0d5ca;
+  background: #fffaf8;
+}
+
+.eta-panel-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.eta-panel-title {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.eta-panel-icon {
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  background: #eaf3e5;
+  color: #234d3e;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.eta-panel-title strong {
+  display: block;
+  font-size: 13px;
+  font-weight: 700;
+  color: #19382b;
+}
+
+.eta-panel-route {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  color: #5b705b;
+  margin-top: 2px;
+}
+
+.eta-panel-main {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+  padding: 14px 16px;
+  border-radius: 12px;
+  background: linear-gradient(135deg, #f3f7ec 0%, #eaf3e5 100%);
+  border: 1px solid #d9e6d0;
+}
+
+.eta-panel-metric {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.eta-panel-metric-label {
+  font-size: 11px;
+  font-weight: 600;
+  color: #5d735e;
+  text-transform: uppercase;
+  letter-spacing: 0.4px;
+}
+
+.eta-panel-metric-value {
+  font-size: 28px;
+  font-weight: 800;
+  line-height: 1.15;
+  color: #19382b;
+  letter-spacing: -0.02em;
+}
+
+.eta-panel-clock {
+  text-align: right;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.eta-panel-clock span {
+  font-size: 11px;
+  color: #5d735e;
+}
+
+.eta-panel-clock strong {
+  font-size: 16px;
+  font-weight: 700;
+  color: #234d3e;
+}
+
+.eta-panel-meta {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.eta-panel-meta-item {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.eta-panel-meta-item span {
+  font-size: 10px;
+  color: #7c8b79;
+}
+
+.eta-panel-meta-item strong {
+  font-size: 12px;
+  font-weight: 600;
+  color: #293f32;
+  overflow-wrap: anywhere;
+}
+
+.eta-panel-notice {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  font-size: 12px;
+  line-height: 1.5;
+  background: #f5f8f2;
+  border: 1px solid #e2eadc;
+  color: #3a5132;
+}
+
+.eta-panel-notice--warning {
+  background: #fff7e6;
+  border-color: #f2dfb3;
+  color: #7c5b16;
+}
+
+.eta-panel-notice--danger {
+  background: #fdf1ec;
+  border-color: #f1d8ce;
+  color: #8f3e31;
+}
+
+.eta-retry-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 12px;
+  border-radius: 8px;
+  border: 1px solid #d5e1ce;
+  background: #ffffff;
+  color: #19382b;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.eta-retry-btn:hover {
+  background: #eef5ea;
+}
+
+.eta-panel-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 10px;
+  color: #7a8a77;
+  border-top: 1px solid #eef2ea;
+  padding-top: 10px;
+}
+
+@media (max-width: 700px) {
+  .eta-panel-card { padding: 16px; }
+  .eta-panel-clock { text-align: left; }
+  .eta-panel-meta { grid-template-columns: 1fr; gap: 8px; }
+  .eta-panel-notice { flex-direction: column; align-items: flex-start; }
+}

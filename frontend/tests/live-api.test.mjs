@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict'
 import { after, test } from 'node:test'
 import {
-  ApiError, arriveHajimena, cancelTrip, completeTrip, createTrip, getTrip,
-  getTripPositions, listTrips, loadDashboard, startTrip,
+  ApiError, arriveHajimena, cancelTrip, completeTrip, createTrip, getPublicTrip,
+  getTrip, getTripEta, getTripPositions, listTrips, loadDashboard, startTrip,
 } from '../src/api.js'
 
 const originalFetch = globalThis.fetch
@@ -77,4 +77,79 @@ test('an empty fleet stays empty and target failures are reported', async () => 
   assert.deepEqual(data.vehicles, [])
   assert.deepEqual(data.trips, [])
   assert.match(data.warning, /target/i)
+})
+
+test('createTrip sends eta_route_direction for two-way routes and omits it for legacy Kotabumi', async () => {
+  const bodies = []
+  globalThis.fetch = async (url, init) => {
+    bodies.push(JSON.parse(init.body))
+    return json({ trip_id: 'TRIP-1', status: 'planned', vehicle_id: 'veh-1' }, 201)
+  }
+  await createTrip('jwt-op', 'veh-1', { etaRouteDirection: 'H_to_TK' })
+  await createTrip('jwt-op', 'veh-1', { etaRouteDirection: 'TK_to_H' })
+  await createTrip('jwt-op', 'veh-1', { etaRouteDirection: null })
+  assert.deepEqual(bodies, [
+    { vehicle_id: 'veh-1', eta_route_direction: 'H_to_TK' },
+    { vehicle_id: 'veh-1', eta_route_direction: 'TK_to_H' },
+    { vehicle_id: 'veh-1' },
+  ])
+})
+
+test('getTripEta supports all 9 eta_status values with JWT Bearer auth', async () => {
+  const statuses = [
+    'available', 'delayed', 'offline', 'invalid_gps',
+    'no_active_trip', 'unsupported_route', 'unavailable', 'arrived', 'error',
+  ]
+  for (const status of statuses) {
+    let capturedAuth = null
+    globalThis.fetch = async (url, init) => {
+      capturedAuth = init.headers.Authorization
+      assert.match(String(url), /\/api\/trips\/TRIP-2WAY\/eta$/)
+      return json({
+        device_id: 'PMT-001',
+        trip_id: 'TRIP-2WAY',
+        origin: 'Hajimena',
+        destination: 'Tanjung Karang',
+        route_direction: status === 'unsupported_route' ? null : 'H_to_TK',
+        predicted_remaining_seconds: ['available', 'delayed'].includes(status) ? 480 : null,
+        predicted_remaining_minutes: ['available', 'delayed'].includes(status) ? 8 : null,
+        estimated_arrival_time: ['available', 'delayed'].includes(status) ? '2026-12-15T10:25:00Z' : null,
+        model_name: ['available', 'delayed'].includes(status) ? 'random_forest' : null,
+        model_version: ['available', 'delayed'].includes(status) ? 'v1' : null,
+        gps_observed_at: '2026-12-15T10:16:55Z',
+        gps_received_at: '2026-12-15T10:16:56Z',
+        gps_age_seconds: status === 'offline' ? 95 : 5,
+        prediction_generated_at: '2026-12-15T10:17:00Z',
+        eta_status: status,
+        message: `Status ${status}`,
+      })
+    }
+    const res = await getTripEta('jwt-secret', 'TRIP-2WAY')
+    assert.equal(capturedAuth, 'Bearer jwt-secret')
+    assert.equal(res.eta_status, status)
+  }
+})
+
+test('getTripEta handles null payloads, auth errors, HTTP errors, and caller abort signals cleanly', async () => {
+  globalThis.fetch = async () => new Response('', { status: 200 })
+  await assert.rejects(() => getTripEta('jwt', 'TRIP-NULL'), (err) => err instanceof ApiError && err.status === 502)
+
+  for (const code of [401, 403, 404, 500]) {
+    globalThis.fetch = async () => json({ detail: `Error ${code}` }, code)
+    await assert.rejects(() => getTripEta('jwt', 'TRIP-ERR'), (err) => err instanceof ApiError && err.status === code)
+  }
+
+  const controller = new AbortController()
+  controller.abort()
+  await assert.rejects(() => getTripEta('jwt', 'TRIP-ABORT', { signal: controller.signal }), (err) => err.name === 'AbortError')
+})
+
+test('getPublicTrip never sends Authorization token header', async () => {
+  let headersSeen = null
+  globalThis.fetch = async (_url, init) => {
+    headersSeen = init.headers
+    return json({ status: 'active', targets: [] })
+  }
+  await getPublicTrip('PUBLIC-CODE-123')
+  assert.equal(headersSeen.Authorization, undefined)
 })

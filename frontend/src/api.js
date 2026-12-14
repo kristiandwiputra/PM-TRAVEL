@@ -5,9 +5,10 @@ const RAW_API_ORIGIN =
 const API_PREFIX = RAW_API_ORIGIN ? `${RAW_API_ORIGIN.replace(/\/+$/, '')}/api` : '/api'
 const TIMEOUT_MS = 10000
 
-// Dashboard memeriksa API setiap 5 detik; GPS hanya berubah jika perangkat
-// mengirim pesan baru. Permintaan ganda dicegah oleh flag inFlight di App.jsx.
+// Dashboard memeriksa API setiap 5 detik; polling ETA dua arah berjalan setiap 10 detik.
+// Permintaan ganda dicegah oleh AbortController / flag inFlight di App.jsx.
 export const REFRESH_INTERVAL_MS = 5000
+export const ETA_POLL_INTERVAL_MS = 10000
 
 export class ApiError extends Error {
   constructor(message, status = 0) {
@@ -25,9 +26,24 @@ function errorMessage(result, status) {
   return `Permintaan API gagal (HTTP ${status}).`
 }
 
-async function request(path, { token, method = 'GET', body, form = false } = {}) {
+async function request(path, { token, method = 'GET', body, form = false, signal } = {}) {
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+    throw new ApiError('Koneksi internet terputus. Periksa jaringan Anda.')
+  }
   const controller = new AbortController()
-  const timeout = setTimeout(() => controller.abort(), TIMEOUT_MS)
+  let timedOut = false
+  const timeout = setTimeout(() => {
+    timedOut = true
+    controller.abort()
+  }, TIMEOUT_MS)
+  const onExternalAbort = () => controller.abort()
+  if (signal) {
+    if (signal.aborted) {
+      clearTimeout(timeout)
+      throw new DOMException('Permintaan dibatalkan.', 'AbortError')
+    }
+    signal.addEventListener('abort', onExternalAbort, { once: true })
+  }
 
   try {
     const response = await fetch(`${API_PREFIX}${path}`, {
@@ -52,11 +68,13 @@ async function request(path, { token, method = 'GET', body, form = false } = {})
     if (!response.ok) throw new ApiError(errorMessage(result, response.status), response.status)
     return result
   } catch (error) {
+    if (signal?.aborted && !timedOut) throw error
     if (error?.name === 'AbortError') throw new ApiError('Backend tidak merespons dalam 10 detik.')
     if (error instanceof ApiError) throw error
-    throw new ApiError('Tidak dapat menghubungi backend. Periksa FastAPI dan proxy Vite.')
+    throw new ApiError('Tidak dapat menghubungi backend. Periksa FastAPI dan jaringan Anda.')
   } finally {
     clearTimeout(timeout)
+    if (signal) signal.removeEventListener('abort', onExternalAbort)
   }
 }
 
@@ -175,7 +193,12 @@ function normalizeTrip(raw) {
   return {
     id: id === null || id === undefined ? '—' : String(id),
     vehicleId: raw.vehicle_id === null || raw.vehicle_id === undefined ? null : String(raw.vehicle_id),
+    plateNumber: raw.plate_number ?? '—',
     status: String(raw.status ?? 'unknown'),
+    startedAt: raw.started_at ?? null,
+    endedAt: raw.ended_at ?? null,
+    arrivedHajimenaAt: raw.arrived_hajimena_at ?? null,
+    etaRouteDirection: raw.eta_route_direction ?? raw.route_direction ?? null,
     eta: raw.eta_prediction ?? raw.eta ?? null,
     targets: Array.isArray(raw.targets) ? raw.targets : [],
   }
@@ -276,6 +299,7 @@ export async function listTrips(token, { status, limit = 20, offset = 0 } = {}) 
     started_at: trip.started_at ?? null,
     ended_at: trip.ended_at ?? null,
     arrived_hajimena_at: trip.arrived_hajimena_at ?? null,
+    eta_route_direction: trip.eta_route_direction ?? trip.route_direction ?? null,
   }))
 }
 
@@ -286,8 +310,22 @@ export function getTrip(token, tripId) {
 export const getTripDetail = getTrip
 export const getTrips = listTrips
 
-export function createTrip(token, vehicleId) {
-  return request('/trips/', { token, method: 'POST', body: { vehicle_id: vehicleId } })
+export async function getTripEta(token, tripId, { signal } = {}) {
+  const cleanId = String(tripId ?? '').trim()
+  if (!cleanId) throw new ApiError('ID perjalanan tidak valid.', 400)
+  const result = await request('/trips/' + encodeURIComponent(cleanId) + '/eta', { token, signal })
+  if (!result || typeof result !== 'object' || Array.isArray(result)) {
+    throw new ApiError('Respons ETA dari server kosong atau tidak valid.', 502)
+  }
+  return result
+}
+
+export function createTrip(token, vehicleId, { etaRouteDirection = null } = {}) {
+  const body = { vehicle_id: vehicleId }
+  if (etaRouteDirection === 'H_to_TK' || etaRouteDirection === 'TK_to_H') {
+    body.eta_route_direction = etaRouteDirection
+  }
+  return request('/trips/', { token, method: 'POST', body })
 }
 
 export function startTrip(token, tripId) {
