@@ -96,6 +96,7 @@
 .corridor-bar > div { display: flex; align-items: center; flex-wrap: wrap; min-width: 0; gap: 10px; color: #77856e; font-size: 10px; }
 .corridor-bar > div > svg { color: #a5b29c; flex: none; }
 .map-shell { display: grid; grid-template-columns: minmax(0, 1fr) 282px; border: 1px solid #dce5d7; border-radius: 0 0 16px 16px; overflow: hidden; background: #fff; box-shadow: 0 10px 26px -14px rgba(18, 46, 36, 0.16); }
+.map-shell--solo { grid-template-columns: minmax(0, 1fr) !important; }
 .map-canvas { position: relative; min-width: 0; height: 432px; }
 
 /* =====================================

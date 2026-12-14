@@ -1138,7 +1138,7 @@ function LiveMap({
   }
 
   return (
-    <div className="map-shell">
+    <div className={`map-shell ${children ? '' : 'map-shell--solo'}`}>
       <div className={`map-canvas ${isFullscreen ? 'map-canvas--fullscreen' : ''}`}>
         <FloatingPill selectedVehicle={selectedVehicle} onCenter={onCenter} />
 
