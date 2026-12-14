@@ -1,0 +1,10 @@
+run_id,direction,start_wib,finish_wib,duration_minutes,vehicle_plate,gps_points,valid_points,first_gps_wib,last_gps_wib,max_gap_seconds,points_over_40_kmh,max_speed_kmh,linked_db_trip_points,gps_source,review_status,finish_distance_to_hajimena_m,notes
+1.1,Hajimena -> Tanjung Karang,2026-12-09 23:41:00,2026-12-09 23:55:00,14,,84,84,2026-12-09 23:41:02,2026-12-09 23:54:52,10,0,35.9,0,local_gps_csv,gps_window_verified,,
+1.2,Tanjung Karang -> Hajimena,2026-12-09 23:57:00,2026-12-10 00:11:00,14,,84,84,2026-12-09 23:57:02,2026-12-10 00:10:52,10,1,40.2,0,local_gps_csv,gps_window_verified,,
+2.1,Hajimena -> Tanjung Karang,2026-12-10 00:21:00,2026-12-10 00:37:00,16,,96,96,2026-12-10 00:21:02,2026-12-10 00:36:52,10,0,33.3,0,local_gps_csv,gps_window_verified,,
+2.2,Tanjung Karang -> Hajimena,2026-12-10 00:41:00,2026-12-10 00:58:00,17,,102,102,2026-12-10 00:41:02,2026-12-10 00:57:52,10,0,33.2,0,local_gps_csv,gps_window_verified,,
+3.1,Hajimena -> Tanjung Karang,2026-12-10 01:00:00,2026-12-10 01:13:00,13,,78,78,2026-12-10 01:00:02,2026-12-10 01:12:52,10,1,40.5,0,local_gps_csv,gps_window_verified,,
+3.2,Tanjung Karang -> Hajimena,2026-12-10 01:18:00,2026-12-10 01:32:00,14,,84,84,2026-12-10 01:18:02,2026-12-10 01:31:52,10,0,37.9,0,local_gps_csv,gps_window_verified,,
+day-1,Tanjung Karang -> Hajimena,2026-12-10 12:08:00,2026-12-10 12:23:00,15,,90,90,2026-12-10 12:08:08,2026-12-10 12:22:58,10,16,52.3,0,aws_postgresql_audit,finish_coordinate_review,313,Last GPS point is approximately 313 m from Hajimena route target
+day-2,Hajimena -> Tanjung Karang,2026-12-10 12:25:00,2026-12-10 12:37:00,12,D 7253 AA,72,72,2026-12-10 12:25:08,2026-12-10 12:36:58,10,40,58.9,0,aws_postgresql_audit,vehicle_identity_review,,Manual plate differs from current PMT-001 vehicle association
+day-3,Tanjung Karang -> Hajimena,2026-12-10 13:00:00,2026-12-10 13:18:00,18,D 7253 AA,102,102,2026-12-10 13:00:08,2026-12-10 13:16:58,10,10,54.8,0,aws_postgresql_audit,incomplete_finish_gps,1021,Last GPS point is approximately 1021 m from Hajimena; arrival at 13:18 is not GPS-verified

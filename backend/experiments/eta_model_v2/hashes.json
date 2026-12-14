@@ -1,0 +1,19 @@
+{
+  "inputs": {
+    "night_H_to_TK": "a0cec8f3892361a81cd2a6415224167392033b113b5bd463569bef71250766d4",
+    "night_TK_to_H": "043e79656699f40c95c308a773d2cdca2233d0ed13dc99015d4f451a10305db9",
+    "dawn": "84a3d9bfa2487c26317cb711c6729b5c6c21f715ad931f1d33f06270919e88fd",
+    "evening": "c0a1e82c3edcd7dd8ffe98d3a2071806cf26710a603aea0d00fb46d923810771"
+  },
+  "v1_before": {
+    "H_to_TK": "23b94b38066fd601fbbc8a39faabd08dd73fd21fe6c5bd2e7b2ea06194f9a14d",
+    "TK_to_H": "5538273841ace2e8b3e7f0268e9d17fca50e949d8c292dbbabd1214fc0e850c8"
+  },
+  "v1_after": {
+    "H_to_TK": "23b94b38066fd601fbbc8a39faabd08dd73fd21fe6c5bd2e7b2ea06194f9a14d",
+    "TK_to_H": "5538273841ace2e8b3e7f0268e9d17fca50e949d8c292dbbabd1214fc0e850c8"
+  },
+  "v2": {
+    "H_to_TK_Linear_C_refit.joblib": "c7d2c94f651b8fd43e96b05a8ea3c0a0c4e1f0b805d54396dfb47ef48315d6b1"
+  }
+}

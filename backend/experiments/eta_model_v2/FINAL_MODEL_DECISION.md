@@ -1,0 +1,3 @@
+# Keputusan model final prototipe
+
+Kedua arah tetap memakai V1 Random Forest refit. Aturan konservatif dikunci sebelum membuka uji sore: kandidat V2 harus terpilih pada minimal dua dari tiga outer fold kualitas utama. Hasil masing-masing arah adalah tiga pemenang berbeda, sehingga syarat tidak terpenuhi. Empat trip sore dipakai sebagai audit tambahan; V1 RF H→TK 40,9 s dan TK→H 88,1 s (MAE live, bobot trip sama). V1 masih bersifat prototipe eksploratif. Artefak V1 tidak berubah; hash di `hashes.json`. API dua arah yang sudah terpasang tetap memakai V1, tidak perlu mengganti format respons. Bila kelak mengganti model, gunakan metadata urutan fitur dan deployment teruji; jangan sekadar mengganti path model.

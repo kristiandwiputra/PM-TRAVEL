@@ -16,6 +16,7 @@ def owned_trip(conn, trip_id, user, for_update=False):
         SELECT t.trip_id, t.vehicle_id::text AS vehicle_id,
                t.operator_id::text AS operator_id,
                t.status, t.started_at, t.ended_at, t.arrived_hajimena_at,
+               t.eta_route_direction,
                v.plate_number, v.is_active AS vehicle_is_active
         FROM trips t JOIN vehicles v ON v.id = t.vehicle_id
         WHERE t.trip_id = :trip_id

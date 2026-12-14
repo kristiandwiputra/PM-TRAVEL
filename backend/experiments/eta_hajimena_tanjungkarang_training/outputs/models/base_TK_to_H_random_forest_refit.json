@@ -1,0 +1,58 @@
+{
+  "artifact_type": "refit_all_eligible_runs_not_a_cv_fold",
+  "variant": "base_TK_to_H",
+  "direction": "Tanjung Karang -> Hajimena",
+  "features_in_order": [
+    "latitude",
+    "longitude",
+    "speed_kmh",
+    "distance_to_destination_m",
+    "elapsed_seconds",
+    "hour_of_day",
+    "rolling_avg_speed",
+    "cumulative_distance_m"
+  ],
+  "target": "remaining_time_seconds_at_observed_wib",
+  "fit_samples": 258,
+  "fit_runs": [
+    "1.2",
+    "2.2",
+    "3.2"
+  ],
+  "algorithm": "random_forest",
+  "hyperparameters": {
+    "n_estimators": 150,
+    "max_depth": 4,
+    "min_samples_leaf": 8,
+    "max_features": 0.75,
+    "random_state": 42,
+    "n_jobs": 1
+  },
+  "random_state": 42,
+  "source_preprocessed_sha256": "043e79656699f40c95c308a773d2cdca2233d0ed13dc99015d4f451a10305db9",
+  "python_libraries": {
+    "scikit_learn": "1.9.1",
+    "numpy": "2.5.5",
+    "matplotlib": "3.11.2",
+    "joblib": "1.6.0"
+  },
+  "leave_one_journey_out_equal_run_mae_observed_seconds": 78.40825618482292,
+  "leave_one_journey_out_equal_run_mae_live_seconds": 78.04971107203407,
+  "feature_importances_refit": {
+    "latitude": 0.32013778480542743,
+    "longitude": 0.0831582382864756,
+    "speed_kmh": 0.002885125371585986,
+    "distance_to_destination_m": 0.3265998104187438,
+    "elapsed_seconds": 0.000780116309980873,
+    "hour_of_day": 0.01082170047345666,
+    "rolling_avg_speed": 0.011752273451848516,
+    "cumulative_distance_m": 0.2438649508824811
+  },
+  "limitations": [
+    "Manual arrival labels and reference destination coordinates are not field-verified geofences.",
+    "Only three main journeys per direction; day-1 is conditional comparison data.",
+    "elapsed_seconds requires an operational start event, absent from the source trip_id.",
+    "Refit performance is NOT held-out performance; use CV out-of-fold scores for evaluation.",
+    "Do not integrate this exploratory artifact into production."
+  ]
+}

@@ -34,3 +34,14 @@ ml/artifacts/eta_previous_manifest.json
 
 # Hasil unduhan installer mobile lokal
 releases/
+
+# Jejak GPS individual eksperimen sore disimpan lokal, bukan untuk GitHub.
+backend/experiments/eta_independent_2026-12-14_evening/gps_raw_context_*.csv
+backend/experiments/eta_independent_2026-12-14_evening/raw_*.csv
+backend/experiments/eta_independent_2026-12-14_evening/features.csv
+backend/experiments/eta_independent_2026-12-14_evening/predictions.csv
+backend/experiments/eta_independent_2026-12-14_evening/live_availability.csv
+backend/experiments/eta_independent_2026-12-14_evening/live_availability_10s.csv
+backend/experiments/eta_independent_2026-12-14_evening/validation_summary.csv
+backend/experiments/eta_independent_2026-12-14_evening/sensitivity/
+backend/experiments/eta_model_v2/predictions.csv

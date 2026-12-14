@@ -127,6 +127,7 @@ class Trip(Base):
     )
     public_code_hash = mapped_column(String(64), unique=True, nullable=True)
     arrived_hajimena_at = mapped_column(DateTime(timezone=True), nullable=True)
+    eta_route_direction = mapped_column(String(12), nullable=True)
 
     started_at = mapped_column(
         DateTime(timezone=True),

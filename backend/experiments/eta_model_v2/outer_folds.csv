@@ -1,0 +1,15 @@
+variant,direction,held_out_run,selected_model,inner_score_seconds
+quality,H_to_TK,night_H_to_TK:1.1,GB_regularized_B,45.225
+quality,H_to_TK,night_H_to_TK:2.1,Linear_C,30.039
+quality,H_to_TK,night_H_to_TK:3.1,RF_regularized_B,44.229
+extended,H_to_TK,dawn:2026-12-14_H_to_TK,RF_regularized_C,45.205
+extended,H_to_TK,night_H_to_TK:1.1,RF_regularized_B,44.341
+extended,H_to_TK,night_H_to_TK:2.1,Ridge_C,15.581
+extended,H_to_TK,night_H_to_TK:3.1,RF_regularized_B,32.867
+quality,TK_to_H,night_TK_to_H:1.2,RF_regularized_B,43.248
+quality,TK_to_H,night_TK_to_H:2.2,baseline,0.0
+quality,TK_to_H,night_TK_to_H:3.2,Linear_C,109.681
+extended,TK_to_H,dawn:2026-12-14_TK_to_H,Ridge_C,59.891
+extended,TK_to_H,night_TK_to_H:1.2,RF_regularized_B,35.747
+extended,TK_to_H,night_TK_to_H:2.2,Linear_C,24.251
+extended,TK_to_H,night_TK_to_H:3.2,Ridge_C,58.947

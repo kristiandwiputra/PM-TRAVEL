@@ -1,0 +1,28 @@
+{
+  "direction": "H_to_TK",
+  "algorithm": "LinearRegression",
+  "features_in_order": [
+    "distance_to_destination_m",
+    "hour_of_day",
+    "rolling_avg_speed",
+    "cumulative_distance_m"
+  ],
+  "variant": "v2_quality_H_to_TK",
+  "artifact_type": "refit_all_eligible_runs_not_a_cv_fold",
+  "hyperparameters": {
+    "copy_X": true,
+    "fit_intercept": true,
+    "n_jobs": null,
+    "positive": false,
+    "tol": 1e-06
+  },
+  "training_runs": [
+    "night_H_to_TK:1.1",
+    "night_H_to_TK:2.1",
+    "night_H_to_TK:3.1"
+  ],
+  "sklearn_version": "1.9.1",
+  "numpy_version": "2.5.5",
+  "joblib_version": "1.6.0",
+  "limitations": "prototype; three training trips per direction; minute-precision arrival labels"
+}

@@ -1,0 +1,49 @@
+direction,variant,model,clock,stage,runs,samples,sample_mae_seconds,equal_run_mae_seconds,sample_rmse_seconds,note
+Hajimena -> Tanjung Karang,base_H_to_TK,median_duration_baseline,observed,training_in_sample,3,257,60.34241245136187,57.992982456140346,77.71703637678588,"refit in-sample, optimistic"
+Hajimena -> Tanjung Karang,base_H_to_TK,median_duration_baseline,observed,logo_held_out_run,3,257,98.02334630350195,96.70877192982456,110.54333446108055,
+Hajimena -> Tanjung Karang,base_H_to_TK,median_duration_baseline,observed,independent_dawn,1,58,0.0,0.0,0.0,dawn H-to-TK arrival GPS unverified
+Hajimena -> Tanjung Karang,base_H_to_TK,median_duration_baseline,observed,independent_evening,2,96,79.375,88.54838709677419,85.29055731244031,
+Hajimena -> Tanjung Karang,base_H_to_TK,median_duration_baseline,live,training_in_sample,3,239,60.985774058577405,57.87929824561404,79.1105037220923,"refit in-sample, optimistic"
+Hajimena -> Tanjung Karang,base_H_to_TK,median_duration_baseline,live,logo_held_out_run,3,239,97.34476987447698,96.58035087719298,110.49817658807181,
+Hajimena -> Tanjung Karang,base_H_to_TK,median_duration_baseline,live,independent_dawn,1,58,1.9601178917520005e-15,1.9601178917520005e-15,1.4927813124327547e-14,dawn H-to-TK arrival GPS unverified
+Hajimena -> Tanjung Karang,base_H_to_TK,median_duration_baseline,live,independent_evening,2,96,78.14467614583333,87.59587830645161,84.71518649986747,
+Hajimena -> Tanjung Karang,base_H_to_TK,random_forest,observed,training_in_sample,3,257,18.48662155305249,18.43083570889332,22.198691463361694,"refit in-sample, optimistic"
+Hajimena -> Tanjung Karang,base_H_to_TK,random_forest,observed,logo_held_out_run,3,257,46.861191190068645,46.18757917477784,57.55964119375662,
+Hajimena -> Tanjung Karang,base_H_to_TK,random_forest,observed,independent_dawn,1,58,11.322139434297199,11.322139434297199,16.909766551103043,dawn H-to-TK arrival GPS unverified
+Hajimena -> Tanjung Karang,base_H_to_TK,random_forest,observed,independent_evening,2,96,46.37726404023899,40.90141504252712,57.7477221500835,
+Hajimena -> Tanjung Karang,base_H_to_TK,random_forest,live,training_in_sample,3,239,18.020779098277323,18.136318627212447,21.861072617632434,"refit in-sample, optimistic"
+Hajimena -> Tanjung Karang,base_H_to_TK,random_forest,live,logo_held_out_run,3,239,45.344023342790656,44.399749791643345,56.52454840219469,
+Hajimena -> Tanjung Karang,base_H_to_TK,random_forest,live,independent_dawn,1,58,11.322139434297199,11.322139434297199,16.909766551103043,dawn H-to-TK arrival GPS unverified
+Hajimena -> Tanjung Karang,base_H_to_TK,random_forest,live,independent_evening,2,96,46.37726404023899,40.90141504252712,57.7477221500835,
+Hajimena -> Tanjung Karang,base_H_to_TK,gradient_boosting,observed,training_in_sample,3,257,8.15536710228168,8.306188495662392,10.684691832285145,"refit in-sample, optimistic"
+Hajimena -> Tanjung Karang,base_H_to_TK,gradient_boosting,observed,logo_held_out_run,3,257,52.994002441762674,52.127135528282174,61.149165307490115,
+Hajimena -> Tanjung Karang,base_H_to_TK,gradient_boosting,observed,independent_dawn,1,58,13.389495655349997,13.389495655349997,17.357795105125756,dawn H-to-TK arrival GPS unverified
+Hajimena -> Tanjung Karang,base_H_to_TK,gradient_boosting,observed,independent_evening,2,96,48.040857625225854,42.48697463165541,61.775765957099665,
+Hajimena -> Tanjung Karang,base_H_to_TK,gradient_boosting,live,training_in_sample,3,239,7.987730616755348,8.298085263411343,10.407271564159904,"refit in-sample, optimistic"
+Hajimena -> Tanjung Karang,base_H_to_TK,gradient_boosting,live,logo_held_out_run,3,239,52.39316867593712,50.67676220651509,61.09806652678344,
+Hajimena -> Tanjung Karang,base_H_to_TK,gradient_boosting,live,independent_dawn,1,58,13.389495655349997,13.389495655349997,17.357795105125756,dawn H-to-TK arrival GPS unverified
+Hajimena -> Tanjung Karang,base_H_to_TK,gradient_boosting,live,independent_evening,2,96,48.04085762522586,42.48697463165541,61.775765957099665,
+Tanjung Karang -> Hajimena,base_TK_to_H,median_duration_baseline,observed,training_in_sample,3,258,63.75968992248062,58.333333333333336,106.14346003653326,"refit in-sample, optimistic"
+Tanjung Karang -> Hajimena,base_TK_to_H,median_duration_baseline,observed,logo_held_out_run,3,258,120.96899224806202,118.33333333333333,128.1220953537268,
+Tanjung Karang -> Hajimena,base_TK_to_H,median_duration_baseline,observed,independent_dawn,1,74,60.0,60.0,60.0,
+Tanjung Karang -> Hajimena,base_TK_to_H,median_duration_baseline,observed,independent_evening,2,120,152.89166666666668,137.40972222222223,176.6984012378154,
+Tanjung Karang -> Hajimena,base_TK_to_H,median_duration_baseline,live,training_in_sample,3,245,60.36326530612245,58.686507936507944,103.83763228016623,"refit in-sample, optimistic"
+Tanjung Karang -> Hajimena,base_TK_to_H,median_duration_baseline,live,logo_held_out_run,3,245,119.5061224489796,118.68650793650794,126.90591404819621,
+Tanjung Karang -> Hajimena,base_TK_to_H,median_duration_baseline,live,independent_dawn,1,66,59.99999999999999,59.99999999999999,59.99999999999999,
+Tanjung Karang -> Hajimena,base_TK_to_H,median_duration_baseline,live,independent_evening,2,118,153.90862476271187,136.95290084722222,177.6563123259276,
+Tanjung Karang -> Hajimena,base_TK_to_H,random_forest,observed,training_in_sample,3,258,25.000671538742893,24.97583920505139,31.097659171084842,"refit in-sample, optimistic"
+Tanjung Karang -> Hajimena,base_TK_to_H,random_forest,observed,logo_held_out_run,3,258,80.9125674497208,78.4082561848229,102.74540634212875,
+Tanjung Karang -> Hajimena,base_TK_to_H,random_forest,observed,independent_dawn,1,74,17.991562093727133,17.991562093727133,27.10841730297281,
+Tanjung Karang -> Hajimena,base_TK_to_H,random_forest,observed,independent_evening,2,120,84.2538257134181,87.93465286246237,101.07444038985508,
+Tanjung Karang -> Hajimena,base_TK_to_H,random_forest,live,training_in_sample,3,245,24.990205525874348,25.321569915932976,31.358782578793942,"refit in-sample, optimistic"
+Tanjung Karang -> Hajimena,base_TK_to_H,random_forest,live,logo_held_out_run,3,245,82.09270240889772,82.01121860991098,104.40857770588768,
+Tanjung Karang -> Hajimena,base_TK_to_H,random_forest,live,independent_dawn,1,66,19.760541927942633,19.760541927942633,28.6659357217894,
+Tanjung Karang -> Hajimena,base_TK_to_H,random_forest,live,independent_evening,2,118,83.97169357328184,88.05289561520644,101.07473461716926,
+Tanjung Karang -> Hajimena,base_TK_to_H,gradient_boosting,observed,training_in_sample,3,258,10.037316115038198,9.995441388220867,14.243764726137314,"refit in-sample, optimistic"
+Tanjung Karang -> Hajimena,base_TK_to_H,gradient_boosting,observed,logo_held_out_run,3,258,100.69356445637335,98.10264463254467,125.59181274998451,
+Tanjung Karang -> Hajimena,base_TK_to_H,gradient_boosting,observed,independent_dawn,1,74,23.97127867805499,23.97127867805499,28.365709715834857,
+Tanjung Karang -> Hajimena,base_TK_to_H,gradient_boosting,observed,independent_evening,2,120,81.00626172116189,82.05712025131643,100.16455169499201,
+Tanjung Karang -> Hajimena,base_TK_to_H,gradient_boosting,live,training_in_sample,3,245,10.116945359028984,10.1345094993468,14.366925476502493,"refit in-sample, optimistic"
+Tanjung Karang -> Hajimena,base_TK_to_H,gradient_boosting,live,logo_held_out_run,3,245,100.84021120175017,100.97098988724704,126.69650123205615,
+Tanjung Karang -> Hajimena,base_TK_to_H,gradient_boosting,live,independent_dawn,1,66,25.506101153247783,25.506101153247783,29.760103216290343,
+Tanjung Karang -> Hajimena,base_TK_to_H,gradient_boosting,live,independent_evening,2,118,80.89137143022378,82.04682946904643,100.36093613041194,

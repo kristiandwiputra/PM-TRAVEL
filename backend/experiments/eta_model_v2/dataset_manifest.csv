@@ -1,0 +1,13 @@
+source,run_id,direction,rows,gps_age_le_30_percent,gps_age_le_60_percent,max_observed_gap_seconds,quality,data_sha256
+night_H_to_TK,1.1,H_to_TK,84,86.9,96.4,10.0,development_primary,a0cec8f3892361a81cd2a6415224167392033b113b5bd463569bef71250766d4
+night_H_to_TK,2.1,H_to_TK,95,97.9,100.0,10.0,development_primary,a0cec8f3892361a81cd2a6415224167392033b113b5bd463569bef71250766d4
+night_H_to_TK,3.1,H_to_TK,78,75.6,80.8,10.0,development_primary,a0cec8f3892361a81cd2a6415224167392033b113b5bd463569bef71250766d4
+night_TK_to_H,1.2,TK_to_H,80,92.5,96.2,10.0,development_primary,043e79656699f40c95c308a773d2cdca2233d0ed13dc99015d4f451a10305db9
+night_TK_to_H,2.2,TK_to_H,94,84.0,89.4,10.0,development_primary,043e79656699f40c95c308a773d2cdca2233d0ed13dc99015d4f451a10305db9
+night_TK_to_H,3.2,TK_to_H,84,97.6,100.0,10.0,development_primary,043e79656699f40c95c308a773d2cdca2233d0ed13dc99015d4f451a10305db9
+dawn,2026-12-14_H_to_TK,H_to_TK,58,89.7,100.0,220.0,development_conditional,84a3d9bfa2487c26317cb711c6729b5c6c21f715ad931f1d33f06270919e88fd
+dawn,2026-12-14_TK_to_H,TK_to_H,74,83.8,89.2,10.0,development_conditional,84a3d9bfa2487c26317cb711c6729b5c6c21f715ad931f1d33f06270919e88fd
+evening,1.1,H_to_TK,34,100.0,100.0,279.0,final_holdout_exploratory,c0a1e82c3edcd7dd8ffe98d3a2071806cf26710a603aea0d00fb46d923810771
+evening,1.2,TK_to_H,72,97.2,100.0,155.0,final_holdout_exploratory,c0a1e82c3edcd7dd8ffe98d3a2071806cf26710a603aea0d00fb46d923810771
+evening,2.1,H_to_TK,62,83.9,100.0,118.0,final_holdout_exploratory,c0a1e82c3edcd7dd8ffe98d3a2071806cf26710a603aea0d00fb46d923810771
+evening,2.2,TK_to_H,48,77.1,95.8,130.0,final_holdout_exploratory,c0a1e82c3edcd7dd8ffe98d3a2071806cf26710a603aea0d00fb46d923810771

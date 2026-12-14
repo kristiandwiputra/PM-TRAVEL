@@ -48,6 +48,31 @@ class TransactionEngine:
 
 
 class PM10ApiTests(unittest.TestCase):
+    def test_two_way_eta_trip_lifecycle_and_real_model(self):
+        for sequence, direction in enumerate(('H_to_TK', 'TK_to_H'), 1):
+            created = self.client.post('/api/trips/',
+                json={'vehicle_id': self.vehicle_id, 'eta_route_direction': direction},
+                headers=self.headers['operator'])
+            self.assertEqual(created.status_code, 201, created.text)
+            trip_id = created.json()['trip_id']
+            planned = self.client.get(f'/api/trips/{trip_id}/eta', headers=self.headers['operator'])
+            self.assertEqual(planned.json()['eta_status'], 'no_active_trip')
+            started = self.client.post(f'/api/trips/{trip_id}/start', headers=self.headers['operator'])
+            self.assertEqual(started.status_code, 200, started.text)
+            observed = datetime.now(timezone.utc)
+            self.add_gps(trip_id, sequence, observed, latitude=-5.40, received_at=observed)
+            result = self.client.get(f'/api/trips/{trip_id}/eta', headers=self.headers['operator'])
+            self.assertEqual(result.status_code, 200, result.text)
+            self.assertEqual(result.json()['eta_status'], 'available')
+            self.assertEqual(result.json()['route_direction'], direction)
+            self.assertEqual(result.json()['model_name'], 'RandomForestRegressor')
+            self.assertEqual(self.client.get(f'/api/trips/{trip_id}/eta',
+                             headers=self.headers['other']).status_code, 404)
+            ended = self.client.post(f'/api/trips/{trip_id}/complete', headers=self.headers['operator'])
+            self.assertEqual(ended.status_code, 200, ended.text)
+            arrived = self.client.get(f'/api/trips/{trip_id}/eta', headers=self.headers['operator'])
+            self.assertEqual(arrived.json()['eta_status'], 'arrived')
+
     @classmethod
     def setUpClass(cls):
         if settings.pg_host not in ('127.0.0.1', 'localhost', '::1') or settings.pg_database != 'pmtravel_dev':

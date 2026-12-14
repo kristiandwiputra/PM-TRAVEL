@@ -1,0 +1,10 @@
+run_id,direction,start_wib,finish_wib,duration_minutes,vehicle_plate,gps_evidence
+1.1,Hajimena -> Tanjung Karang,2026-12-09 23:41:00,2026-12-09 23:55:00,14,,existing_local_gps_csv
+1.2,Tanjung Karang -> Hajimena,2026-12-09 23:57:00,2026-12-10 00:11:00,14,,existing_local_gps_csv
+2.1,Hajimena -> Tanjung Karang,2026-12-10 00:21:00,2026-12-10 00:37:00,16,,existing_local_gps_csv
+2.2,Tanjung Karang -> Hajimena,2026-12-10 00:41:00,2026-12-10 00:58:00,17,,existing_local_gps_csv
+3.1,Hajimena -> Tanjung Karang,2026-12-10 01:00:00,2026-12-10 01:13:00,13,,existing_local_gps_csv
+3.2,Tanjung Karang -> Hajimena,2026-12-10 01:18:00,2026-12-10 01:32:00,14,,existing_local_gps_csv
+day-1,Tanjung Karang -> Hajimena,2026-12-10 12:08:00,2026-12-10 12:23:00,15,,gps_not_yet_verified
+day-2,Hajimena -> Tanjung Karang,2026-12-10 12:25:00,2026-12-10 12:37:00,12,D 7253 AA,gps_not_yet_verified
+day-3,Tanjung Karang -> Hajimena,2026-12-10 13:00:00,2026-12-10 13:18:00,18,D 7253 AA,gps_not_yet_verified
