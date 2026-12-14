@@ -1,0 +1,3 @@
+direction,development_winner,deployed_candidate,quality_runs,extended_runs,selection_rule
+H_to_TK,Linear_C,V1_RF_clone,3,4,at least 2/3 quality outer folds must select same non-baseline candidate; evening untouched
+TK_to_H,baseline,V1_RF_clone,3,4,at least 2/3 quality outer folds must select same non-baseline candidate; evening untouched
