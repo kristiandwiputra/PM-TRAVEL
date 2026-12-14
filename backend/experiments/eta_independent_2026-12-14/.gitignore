@@ -1,0 +1,6 @@
+# Row-level GPS and receipt timelines are not approved for GitHub sharing.
+gps_raw_context_*.csv
+raw_*.csv
+features.csv
+predictions.csv
+live_availability_10s.csv

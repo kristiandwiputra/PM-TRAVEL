@@ -1,0 +1,53 @@
+# Handover API ETA dua arah (prototipe)
+
+Base URL API produksi: `https://nexus-tracker.duckdns.org` (path API diawali `/api/`). Path `/backend` adalah portal, **bukan** prefix API. Secara lokal: jalankan backend sebagaimana `backend/README.md`, lalu gunakan `http://127.0.0.1:8001`.
+
+Untuk menjalankan lokal dari root proyek (PowerShell), pastikan PostgreSQL lokal dan konfigurasi backend aktif, lalu:
+
+```powershell
+& '.\.venv\Scripts\python.exe' -c "from alembic.config import Config; from alembic import command; c=Config(); c.set_main_option('script_location','backend/migrations'); command.upgrade(c,'head')"
+cd backend
+& '..\.venv\Scripts\python.exe' -m uvicorn main:app --host 127.0.0.1 --port 8001
+```
+
+## Alur operator
+
+Semua endpoint di bawah memerlukan `Authorization: Bearer <JWT>` dari `POST /api/auth/login`. Admin dan operator boleh mengakses trip sesuai kepemilikan; operator tidak bisa membaca trip milik operator lain.
+
+1. `POST /api/trips/` dengan JSON `{"vehicle_id":"<UUID>","eta_route_direction":"H_to_TK"}` atau `"TK_to_H"`. Nilai null/tidak dikirim mempertahankan perjalanan lama Hajimena-Kotabumi (tanpa model baru).
+2. `POST /api/trips/{trip_id}/start` **saat kendaraan benar-benar berangkat**. Waktu server yang dicatat pada `started_at` dipakai untuk `elapsed_seconds`. Jangan menekan start jauh sebelum bergerak. Simpan kode publik jika dibutuhkan alur penumpang.
+3. Baca `GET /api/trips/{trip_id}/eta` setiap 10 detik. Tidak perlu menghitung fitur di frontend. GPS harus terkait `trip_id` yang aktif melalui subscriber MQTT.
+4. `POST /api/trips/{trip_id}/complete` **saat benar-benar tiba**, bukan ketika ETA mencapai nol. Ini mencatat kedatangan operasional dan menghentikan ETA. Perjalanan lama tetap memerlukan `arrive-hajimena` sebelum `complete`.
+
+## Respons `GET /api/trips/{trip_id}/eta`
+
+```json
+{
+  "device_id": "PMT-001",
+  "trip_id": "TRIP-20261214-EXAMPLE",
+  "origin": "Tanjung Karang",
+  "destination": "Hajimena",
+  "route_direction": "TK_to_H",
+  "predicted_remaining_seconds": 420.0,
+  "predicted_remaining_minutes": 7.0,
+  "estimated_arrival_time": "2026-12-14T02:26:03+00:00",
+  "model_name": "RandomForestRegressor",
+  "model_version": "base_TK_to_H-5538273841ac",
+  "gps_observed_at": "2026-12-14T02:19:00Z",
+  "gps_received_at": "2026-12-14T02:19:02Z",
+  "gps_age_seconds": 3.0,
+  "prediction_generated_at": "2026-12-14T02:19:03Z",
+  "eta_status": "available",
+  "message": "ETA tersedia"
+}
+```
+
+Contoh JSON di atas menunjukkan **bentuk respons**, bukan hasil database produksi. Respons aktual perlu diverifikasi setelah deployment. Timestamp menggunakan ISO 8601 berzona; tampilkan `estimated_arrival_time` di zona WIB pada UI. `predicted_remaining_seconds` adalah sisa waktu sejak `prediction_generated_at`; `gps_age_seconds` dihitung dari **waktu observasi** GPS. `model_version` mengikat varian dan hash artefak. `device_id`, `trip_id`, `origin`, `destination`, dan `route_direction` mengidentifikasi sumber prediksi.
+
+Status: `available` (GPS <=30 dtk), `delayed` (30-60 dtk; tampilkan peringatan usia), `offline` (>60 dtk; sembunyikan ETA), `invalid_gps`, `no_active_trip`, `unsupported_route`, `unavailable` (belum ada GPS/perangkat), `arrived` (trip diselesaikan operator). Untuk semua status selain available/delayed, prediksi numerik dan waktu tiba bernilai null. Jangan menyebut prediksi nol sebagai arrived. Jika koneksi kembali, polling berikutnya otomatis memakai GPS terbaru.
+
+Rute model yang didukung hanya Hajimena -> Tanjung Karang dan Tanjung Karang -> Hajimena. Jangan menampilkan prediksi model ini untuk Kotabumi. Perjalanan lama Hajimena-Kotabumi tetap pada endpoint/ETA sebelumnya.
+
+## Bukti evaluasi dan batasan
+
+Independent testing 14 Desember (MAE waktu server): RF H->TK 11,3 detik, MAPE 2,71%, toleransi 1/2 menit 100%/100%; **eksploratif** karena GPS tidak lengkap. RF TK->H 18,0 detik, MAPE 3,43%, toleransi 1/2 menit 91,9%/100%; **uji utama bersyarat**. Hanya satu perjalanan baru per arah dan waktu tiba manual berketelitian menit; ini validasi prototipe, bukan jaminan akurasi produksi. Lihat `backend/experiments/eta_independent_2026-12-14/report.md`.

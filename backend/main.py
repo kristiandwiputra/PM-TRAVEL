@@ -23,6 +23,7 @@ from api_schemas import (
 )
 from backend_ui import register_backend_ui
 from eta_service import get_eta_registry
+from eta_two_way import models as get_two_way_models
 from eta_trainer import retrain_from_completed_trips
 from trip_core import iso
 
@@ -149,6 +150,7 @@ def database_health():
 @app.on_event("startup")
 def load_eta_on_startup():
     get_eta_registry()
+    get_two_way_models()
 
 
 @app.get("/api/eta/status", tags=["ETA"], response_model=ETAModelStatusResponse,

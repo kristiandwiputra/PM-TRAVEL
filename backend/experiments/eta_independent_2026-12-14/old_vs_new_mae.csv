@@ -1,0 +1,13 @@
+run_id,status,direction,clock,model,old_oof_equal_run_mae_seconds,old_oof_sample_mae_seconds,new_independent_mae_seconds,new_minus_old_equal_run_mae_seconds
+2026-12-14_H_to_TK,conditional_incomplete_arrival_and_gps_gap,Hajimena -> Tanjung Karang,observed,median_duration_baseline,96.70877192982456,98.02334630350195,0.0,-96.70877192982456
+2026-12-14_H_to_TK,conditional_incomplete_arrival_and_gps_gap,Hajimena -> Tanjung Karang,live,median_duration_baseline,96.58035087719298,97.88093385214009,1.9601178917520005e-15,-96.58035087719298
+2026-12-14_H_to_TK,conditional_incomplete_arrival_and_gps_gap,Hajimena -> Tanjung Karang,observed,random_forest,46.18757917477784,46.861191190068645,11.3221394342972,-34.86543974048064
+2026-12-14_H_to_TK,conditional_incomplete_arrival_and_gps_gap,Hajimena -> Tanjung Karang,live,random_forest,46.187579174777845,46.861191190068645,11.3221394342972,-34.865439740480646
+2026-12-14_H_to_TK,conditional_incomplete_arrival_and_gps_gap,Hajimena -> Tanjung Karang,observed,gradient_boosting,52.12713552828217,52.994002441762674,13.389495655349997,-38.73763987293217
+2026-12-14_H_to_TK,conditional_incomplete_arrival_and_gps_gap,Hajimena -> Tanjung Karang,live,gradient_boosting,52.12713552828217,52.994002441762674,13.389495655349997,-38.73763987293217
+2026-12-14_TK_to_H,primary_minute_precision_arrival,Tanjung Karang -> Hajimena,observed,median_duration_baseline,118.33333333333333,120.96899224806202,60.0,-58.33333333333333
+2026-12-14_TK_to_H,primary_minute_precision_arrival,Tanjung Karang -> Hajimena,live,median_duration_baseline,114.74929078014183,117.05155038759689,54.15323032432432,-60.596060455817515
+2026-12-14_TK_to_H,primary_minute_precision_arrival,Tanjung Karang -> Hajimena,observed,random_forest,78.40825618482292,80.9125674497208,17.991562093727136,-60.41669409109578
+2026-12-14_TK_to_H,primary_minute_precision_arrival,Tanjung Karang -> Hajimena,live,random_forest,78.04971107203407,80.52066930318416,17.991562093727136,-60.05814897830693
+2026-12-14_TK_to_H,primary_minute_precision_arrival,Tanjung Karang -> Hajimena,observed,gradient_boosting,98.10264463254468,100.69356445637337,23.97127867805499,-74.1313659544897
+2026-12-14_TK_to_H,primary_minute_precision_arrival,Tanjung Karang -> Hajimena,live,gradient_boosting,96.832085270861,99.30481352616097,23.385959631063482,-73.44612563979751

@@ -1,0 +1,3 @@
+run_id,raw_nominal_points,usable_before_finish,received_after_finish,stale_out_of_order
+2026-12-14_H_to_TK,58,58,0,0
+2026-12-14_TK_to_H,90,74,16,0

@@ -231,6 +231,26 @@ class TripEndedResponse(BaseModel):
     ended_at: datetime
 
 
+class TwoWayETAResponse(BaseModel):
+    device_id: str | None
+    trip_id: str
+    origin: str | None
+    destination: str | None
+    route_direction: str | None
+    predicted_remaining_seconds: float | None
+    predicted_remaining_minutes: float | None
+    estimated_arrival_time: datetime | None
+    model_name: str | None
+    model_version: str | None
+    gps_observed_at: datetime | None
+    gps_received_at: datetime | None
+    gps_age_seconds: float | None
+    prediction_generated_at: datetime
+    eta_status: Literal['available', 'delayed', 'offline', 'invalid_gps',
+                        'no_active_trip', 'unsupported_route', 'unavailable', 'arrived']
+    message: str
+
+
 class GPSHistoryResponse(BaseModel):
     id: int
     observed_at: datetime | None
