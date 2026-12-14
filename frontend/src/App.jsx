@@ -667,7 +667,7 @@ function PageHeader({ title, subtitle, connected = false, loading = false }) {
   )
 }
 
-function StatCard({ icon: Icon, tone, value, label, detail }) {
+function StatCard({ icon: Icon, tone, value, label, detail, statusBadge = null, valueTone = '' }) {
   return (
     <motion.div
       className={`stat-card stat-card--${tone}`}
@@ -676,9 +676,13 @@ function StatCard({ icon: Icon, tone, value, label, detail }) {
     >
       <div className="stat-top">
         <span className={`stat-icon stat-icon--${tone}`}><Icon size={21} /></span>
-        <span className="stat-caption">RINGKASAN</span>
+        {statusBadge ? (
+          <StatusPill tone={statusBadge.tone}>{statusBadge.text}</StatusPill>
+        ) : (
+          <span className="stat-caption">RINGKASAN</span>
+        )}
       </div>
-      <strong>{value}</strong>
+      <strong className={valueTone ? `stat-value--${valueTone}` : undefined}>{value}</strong>
       <span className="stat-label">{label}</span>
       <small>{detail}</small>
     </motion.div>
@@ -1338,24 +1342,119 @@ function Dashboard({ data, sync, token, onRefresh, onNavigate, onUnauthorized, s
   const legacyMinutesOnly = activeEtaTarget
     ? Math.max(0, Math.round(Number(activeEtaTarget.eta.predicted_duration_seconds) / 60))
     : null
-  const etaStatValue = sync.loading
-    ? '—'
-    : twoWaySupported
-      ? (twoWayMinutesOnly !== null ? twoWayMinutesOnly : '—')
-      : (legacyMinutesOnly !== null ? legacyMinutesOnly : '—')
-  const etaStatDetail = twoWaySupported
-    ? twoWayEta.error
-      ? 'Koneksi ETA terganggu'
-      : twoWayPredicted
-        ? `menit ke ${twoWayEta.data.destination || 'tujuan'} • ${formatClockWIB(twoWayEta.data.estimated_arrival_time) ?? 'Aktif'}`
-        : twoWayEta.loading
-          ? 'Memuat prediksi ETA...'
-          : twoWayEtaSummaryText(twoWayEta.data?.eta_status, twoWayEta.data?.message)
-    : activeEtaTarget
-      ? `menit ke ${activeEtaTarget.name} • ${formatClockWIB(activeEtaTarget.eta.predicted_arrival_at) ?? 'Aktif'}`
-      : activeVehicleTrip
-        ? 'Menunggu sinyal GPS terbaru'
-        : 'Tampil saat perjalanan dimulai'
+  const latestVehicleTrip = selectedVehicle
+    ? trips.find((trip) => trip.vehicleId === selectedVehicle.id) ?? trips[0] ?? null
+    : trips[0] ?? null
+  const recentlyArrived = (() => {
+    if (activeVehicleTrip || !latestVehicleTrip || latestVehicleTrip.status !== 'completed') return false
+    if (!latestVehicleTrip.endedAt || !data.checkedAt) return false
+    const elapsedMs = Date.parse(data.checkedAt) - Date.parse(latestVehicleTrip.endedAt)
+    return Number.isFinite(elapsedMs) && elapsedMs >= 0 && elapsedMs <= 7200000
+  })()
+
+  const etaCard = (() => {
+    if (sync.loading) {
+      return { value: '—', detail: 'Memuat data...', badge: null, valueTone: '' }
+    }
+    if (twoWaySupported) {
+      const etaStatus = twoWayEta.data?.eta_status
+      const clockWib = formatClockWIB(twoWayEta.data?.estimated_arrival_time) ?? 'Aktif'
+      const ageText = twoWayEta.data?.gps_age_seconds != null ? formatAge(twoWayEta.data.gps_age_seconds) : null
+      if (twoWayEta.error) {
+        return {
+          value: '—',
+          detail: 'ETA tidak tersedia • Koneksi ETA terputus',
+          badge: { text: 'Offline', tone: 'rose' },
+          valueTone: 'rose',
+        }
+      }
+      if (etaStatus === 'available' && twoWayMinutesOnly !== null) {
+        return {
+          value: twoWayMinutesOnly,
+          detail: `menit ke ${twoWayEta.data?.destination || 'tujuan'} • Tiba ${clockWib}${ageText ? ` • GPS ${ageText}` : ''}`,
+          badge: { text: 'Online', tone: 'mint' },
+          valueTone: 'mint',
+        }
+      }
+      if (etaStatus === 'delayed' && twoWayMinutesOnly !== null) {
+        return {
+          value: twoWayMinutesOnly,
+          detail: `Data GPS terlambat${ageText ? ` (${ageText})` : ''} • Tiba ${clockWib}`,
+          badge: { text: 'Delayed', tone: 'amber' },
+          valueTone: 'amber',
+        }
+      }
+      if (etaStatus === 'arrived') {
+        return {
+          value: 'Telah tiba',
+          detail: 'Perjalanan selesai • Dikonfirmasi operator',
+          badge: { text: 'Arrived', tone: 'mint' },
+          valueTone: 'arrived',
+        }
+      }
+      if (['offline', 'invalid_gps', 'error'].includes(etaStatus)) {
+        return {
+          value: '—',
+          detail: etaStatus === 'invalid_gps'
+            ? 'ETA tidak tersedia • GPS tidak valid'
+            : etaStatus === 'error'
+              ? 'ETA tidak tersedia • Prediksi gagal'
+              : 'ETA tidak tersedia • GPS offline (>60 detik)',
+          badge: { text: 'Offline', tone: 'rose' },
+          valueTone: 'rose',
+        }
+      }
+      return {
+        value: '—',
+        detail: twoWayEta.loading ? 'Memuat prediksi ETA...' : (twoWayEta.data?.message || 'Menunggu sinyal GPS'),
+        badge: { text: 'Menunggu', tone: 'amber' },
+        valueTone: '',
+      }
+    }
+    if (activeVehicleTrip && hasLegacyTargets) {
+      const locStatus = selectedVehicle?.locationStatus
+      const legacyClock = activeEtaTarget ? (formatClockWIB(activeEtaTarget.eta.predicted_arrival_at) ?? 'Aktif') : null
+      if (activeEtaTarget && legacyMinutesOnly !== null && locStatus !== 'stale') {
+        return {
+          value: legacyMinutesOnly,
+          detail: `menit ke ${activeEtaTarget.name} • Tiba ${legacyClock}`,
+          badge: { text: 'Online', tone: 'mint' },
+          valueTone: 'mint',
+        }
+      }
+      if (locStatus === 'stale') {
+        return {
+          value: legacyMinutesOnly !== null ? legacyMinutesOnly : '—',
+          detail: legacyMinutesOnly !== null
+            ? `Data GPS terlambat • Tiba ${legacyClock}`
+            : 'Data GPS terlambat (>30 detik)',
+          badge: { text: 'Delayed', tone: 'amber' },
+          valueTone: 'amber',
+        }
+      }
+      return {
+        value: '—',
+        detail: 'ETA tidak tersedia • Menunggu sinyal GPS terbaru',
+        badge: { text: 'Offline', tone: 'rose' },
+        valueTone: 'rose',
+      }
+    }
+    if (recentlyArrived) {
+      return {
+        value: 'Telah tiba',
+        detail: 'Perjalanan selesai • Dikonfirmasi operator',
+        badge: { text: 'Arrived', tone: 'mint' },
+        valueTone: 'arrived',
+      }
+    }
+    return {
+      value: '—',
+      detail: 'Tampil saat perjalanan dimulai',
+      badge: null,
+      valueTone: '',
+    }
+  })()
+
   const warning = sync.error || data.warning
 
   const mapNavigation = useMemo(() => {
@@ -1414,7 +1513,7 @@ function Dashboard({ data, sync, token, onRefresh, onNavigate, onUnauthorized, s
         <StatCard icon={BusFront} tone="teal" value={sync.loading ? '—' : vehicles.length} label="Total kendaraan" detail="Armada yang terdaftar" />
         <StatCard icon={Route} tone="blue" value={sync.loading ? '—' : activeTripCount} label="Perjalanan aktif" detail="Perjalanan yang sedang berlangsung" />
         <StatCard icon={Navigation} tone="amber" value={sync.loading ? '—' : freshCount} label="GPS terkini" detail="Usia posisi ≤ 30 detik" />
-        <StatCard icon={Clock3} tone="rose" value={etaStatValue} label="Estimasi tiba" detail={etaStatDetail} />
+        <StatCard icon={Clock3} tone="rose" value={etaCard.value} label="Estimasi tiba" detail={etaCard.detail} statusBadge={etaCard.badge} valueTone={etaCard.valueTone} />
       </div>
 
       <div className="content-toolbar">
@@ -1530,13 +1629,6 @@ function Dashboard({ data, sync, token, onRefresh, onNavigate, onUnauthorized, s
           </div>
         </div>
       </div>
-
-      {twoWaySupported && (
-        <TwoWayEtaPanel
-          state={twoWayEta}
-          vehiclePlate={selectedVehicle?.plate}
-        />
-      )}
     </>
   )
 }

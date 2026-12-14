@@ -65,7 +65,7 @@
 .stats-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; }
 .stat-card { min-width: 0; display: grid; padding: 19px 21px 20px; border: 1px solid #dfe7db; border-radius: 16px; background: #fff; box-shadow: 0 8px 22px -12px rgba(24, 62, 50, 0.14); transition: transform .16s ease, box-shadow .16s ease; }
 .stat-card--teal { background: linear-gradient(155deg, #eff5e3 0%, #e5efd3 100%); border-color: #d2dfc1; }
-.stat-top { display: flex; align-items: center; justify-content: space-between; margin-bottom: 15px; }
+.stat-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 15px; }
 .stat-icon { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 9px; }
 .stat-icon--teal { color: #537b35; background: #dfeacb; }
 .stat-icon--blue { color: #608698; background: #eef4f7; }
@@ -73,6 +73,11 @@
 .stat-icon--rose { color: #928475; background: #f4f1ec; }
 .stat-caption { font-size: 8px; letter-spacing: 1.2px; color: #a3ad9d; }
 .stat-card > strong { font-size: 35px; font-weight: 600; line-height: 1; letter-spacing: -1.3px; color: #28412b; font-variant-numeric: tabular-nums; }
+.stat-card > strong.stat-value--mint { color: #1f5c39; }
+.stat-card > strong.stat-value--amber { color: #b4690e; }
+.stat-card > strong.stat-value--rose { color: #9e4736; }
+.stat-card > strong.stat-value--arrived { color: #276b42; font-size: 25px; letter-spacing: -0.6px; line-height: 1.25; padding: 3px 0; }
+.stat-top .status-pill { padding: 4px 9px; font-size: 9px; }
 .stat-label { margin-top: 10px; color: #53624d; font-size: 12px; font-weight: 600; }
 .stat-card > small { margin-top: 7px; font-size: 10px; line-height: 1.5; color: #8a9582; }
 .content-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin: 30px 0 17px; }
@@ -763,6 +768,8 @@
   flex-shrink: 0;
 }
 @media (max-width: 700px) {
+  .stat-card > strong.stat-value--arrived { font-size: 21px; }
+  .stat-top .status-pill { padding: 4px 7px; font-size: 8.5px; }
   .pm-nav-hud {
     bottom: 62px;
     left: 10px;
