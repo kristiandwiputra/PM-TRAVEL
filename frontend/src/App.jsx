@@ -10,8 +10,8 @@ import { CircleMarker, MapContainer, Marker, Polyline, Popup, TileLayer, Tooltip
 import L from 'leaflet'
 import {
   ApiError, ETA_POLL_INTERVAL_MS, arriveHajimena, cancelTrip, completeTrip, createTrip,
-  getProfile, getPublicTrip, getTrip, getTripEta, getTripPositions, listTrips, loadDashboard,
-  login, REFRESH_INTERVAL_MS, startTrip,
+  extractTripCode, getProfile, getPublicTrip, getTrip, getTripEta, getTripPositions,
+  listTrips, loadDashboard, login, REFRESH_INTERVAL_MS, startTrip,
 } from './api'
 import 'leaflet/dist/leaflet.css'
 import './App.css'
@@ -1752,7 +1752,7 @@ function TripDetailModal({ trip, token, onClose, onUpdated, onUnauthorized }) {
   const [positions, setPositions] = useState([])
   const [error, setError] = useState('')
   const [successInfo, setSuccessInfo] = useState(null)
-  const [copied, setCopied] = useState(false)
+  const [copiedMode, setCopiedMode] = useState('')
 
   useEffect(() => {
     let active = true
@@ -1897,11 +1897,17 @@ function TripDetailModal({ trip, token, onClose, onUpdated, onUnauthorized }) {
     }
   }
 
+  const copyPublicCode = (code) => {
+    navigator.clipboard?.writeText(String(code ?? '').trim())
+    setCopiedMode('code')
+    setTimeout(() => setCopiedMode(''), 2000)
+  }
+
   const copyPublicLink = (code) => {
     const url = `${window.location.origin}/?trip=${encodeURIComponent(code)}`
     navigator.clipboard?.writeText(url)
-    setCopied(true)
-    setTimeout(() => setCopied(false), 2000)
+    setCopiedMode('link')
+    setTimeout(() => setCopiedMode(''), 2000)
   }
 
   return (
@@ -1934,14 +1940,24 @@ function TripDetailModal({ trip, token, onClose, onUpdated, onUnauthorized }) {
                     <span className="public-token-code">{successInfo.public_code}</span>
                   </div>
                 </div>
-                <button
-                  type="button"
-                  className="public-token-copy-btn"
-                  onClick={() => copyPublicLink(successInfo.public_code)}
-                >
-                  {copied ? <Check size={14} /> : <Copy size={14} />}
-                  <span>{copied ? 'Tersalin!' : 'Salin Tautan'}</span>
-                </button>
+                <div className="public-token-actions">
+                  <button
+                    type="button"
+                    className="public-token-copy-btn public-token-copy-btn--secondary"
+                    onClick={() => copyPublicCode(successInfo.public_code)}
+                  >
+                    {copiedMode === 'code' ? <Check size={14} /> : <Copy size={14} />}
+                    <span>{copiedMode === 'code' ? 'Kode Tersalin!' : 'Salin Kode'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    className="public-token-copy-btn"
+                    onClick={() => copyPublicLink(successInfo.public_code)}
+                  >
+                    {copiedMode === 'link' ? <Check size={14} /> : <Copy size={14} />}
+                    <span>{copiedMode === 'link' ? 'Tautan Tersalin!' : 'Salin Tautan'}</span>
+                  </button>
+                </div>
               </div>
               <p className="public-token-warning">
                 Bagikan tautan pelacakan ini kepada penumpang. Kode ini hanya dibuat satu kali dan akan otomatis dicabut saat armada tiba & perjalanan diselesaikan demi menjaga privasi.
@@ -2848,7 +2864,8 @@ function LoginPage({ onLogin, busy, error, onTrackTrip }) {
     if (mode === 'operator') {
       if (!busy && email.trim() && password) onLogin(email.trim(), password, rememberMe)
     } else {
-      if (tripCode.trim() && onTrackTrip) onTrackTrip(tripCode.trim())
+      const cleaned = extractTripCode(tripCode)
+      if (cleaned && onTrackTrip) onTrackTrip(cleaned)
     }
   }
 
@@ -3072,7 +3089,7 @@ const emptyData = { vehicles: [], trips: [], targets: [], checkedAt: null, warni
 function App() {
   const [passengerCode, setPassengerCode] = useState(() => {
     const params = new URLSearchParams(window.location.search)
-    return params.get('trip') || params.get('code') || ''
+    return extractTripCode(params.get('trip') || params.get('code') || '')
   })
   const [token, setToken] = useState(() => readStorage(AUTH_STORAGE_KEYS.token) || null)
   const [profile, setProfile] = useState(() => readStoredProfile())
@@ -3201,9 +3218,11 @@ function App() {
         onLogin={handleLogin}
         busy={loginBusy}
         error={loginError}
-        onTrackTrip={(code) => {
-          setPassengerCode(code)
-          window.history.replaceState({}, '', `?trip=${encodeURIComponent(code)}`)
+        onTrackTrip={(rawCode) => {
+          const clean = extractTripCode(rawCode)
+          if (!clean) return
+          setPassengerCode(clean)
+          window.history.replaceState({}, '', `?trip=${encodeURIComponent(clean)}`)
         }}
       />
     )

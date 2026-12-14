@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict'
 import { after, test } from 'node:test'
 import {
-  ApiError, arriveHajimena, cancelTrip, completeTrip, createTrip, getPublicTrip,
-  getTrip, getTripEta, getTripPositions, listTrips, loadDashboard, startTrip,
+  ApiError, arriveHajimena, cancelTrip, completeTrip, createTrip, extractTripCode,
+  getPublicTrip, getTrip, getTripEta, getTripPositions, listTrips, loadDashboard, startTrip,
 } from '../src/api.js'
 
 const originalFetch = globalThis.fetch
@@ -152,4 +152,23 @@ test('getPublicTrip never sends Authorization token header', async () => {
   }
   await getPublicTrip('PUBLIC-CODE-123')
   assert.equal(headersSeen.Authorization, undefined)
+})
+
+test('extractTripCode & getPublicTrip unwrap pasted or nested tracking URLs cleanly', async () => {
+  assert.equal(extractTripCode('kCZWbdEQ6TwW7AWhx-T4dR59m7xMjPid'), 'kCZWbdEQ6TwW7AWhx-T4dR59m7xMjPid')
+  assert.equal(
+    extractTripCode('https://nexus-tracker.duckdns.org/?trip=kCZWbdEQ6TwW7AWhx-T4dR59m7xMjPid'),
+    'kCZWbdEQ6TwW7AWhx-T4dR59m7xMjPid',
+  )
+  assert.equal(
+    extractTripCode('https://nexus-tracker.duckdns.org/?trip=https%3A%2F%2Fnexus-tracker.duckdns.org%2F%3Ftrip%3DkCZWbdEQ6TwW7AWhx-T4dR59m7xMjPid'),
+    'kCZWbdEQ6TwW7AWhx-T4dR59m7xMjPid',
+  )
+  let requestedUrl = ''
+  globalThis.fetch = async (url) => {
+    requestedUrl = String(url)
+    return json({ status: 'active', targets: [] })
+  }
+  await getPublicTrip('https://nexus-tracker.duckdns.org/?trip=kCZWbdEQ6TwW7AWhx-T4dR59m7xMjPid')
+  assert.match(requestedUrl, /\/api\/public\/trips\/kCZWbdEQ6TwW7AWhx-T4dR59m7xMjPid$/)
 })

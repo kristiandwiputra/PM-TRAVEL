@@ -281,8 +281,38 @@ export async function loadDashboard(token) {
   }
 }
 
+export function extractTripCode(raw) {
+  let current = String(raw ?? '').trim()
+  for (let depth = 0; depth < 4 && current; depth += 1) {
+    if (/^https?:\/\//i.test(current) || current.includes('?')) {
+      try {
+        const parsed = new URL(current, 'https://nexus-tracker.duckdns.org')
+        const nested = parsed.searchParams.get('trip') || parsed.searchParams.get('code')
+        if (nested && nested.trim() && nested.trim() !== current) {
+          current = nested.trim()
+          continue
+        }
+        const pathMatch = parsed.pathname.match(/\/api\/public\/trips\/([^/?#]+)/i)
+        if (pathMatch?.[1]) {
+          current = decodeURIComponent(pathMatch[1]).trim()
+          continue
+        }
+      } catch {
+        break
+      }
+    }
+    const apiMatch = current.match(/^\/?api\/public\/trips\/([^/?#]+)/i)
+    if (apiMatch?.[1]) {
+      current = decodeURIComponent(apiMatch[1]).trim()
+      continue
+    }
+    break
+  }
+  return current
+}
+
 export async function getPublicTrip(code) {
-  const cleanCode = String(code).trim()
+  const cleanCode = extractTripCode(code)
   if (!cleanCode) throw new ApiError('Kode perjalanan tidak boleh kosong.', 400)
   return request('/public/trips/' + encodeURIComponent(cleanCode))
 }

@@ -1530,6 +1530,12 @@ fieldset:disabled .login-submit { opacity: .7; cursor: progress; transform: none
   border: 1px solid #b7ddbc;
 }
 
+.public-token-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
 .public-token-copy-btn {
   display: inline-flex;
   align-items: center;
@@ -1538,10 +1544,16 @@ fieldset:disabled .login-submit { opacity: .7; cursor: progress; transform: none
   border-radius: 7px;
   background: #234d3e;
   color: #ffffff;
-  border: none;
+  border: 1px solid #234d3e;
   font-size: 12px;
   font-weight: 600;
   cursor: pointer;
+}
+
+.public-token-copy-btn--secondary {
+  background: #ffffff;
+  color: #17422c;
+  border-color: #a8d4ae;
 }
 
 .public-token-warning {
