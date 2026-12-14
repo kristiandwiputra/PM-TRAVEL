@@ -9,7 +9,7 @@ from fastapi import FastAPI
 from fastapi.openapi.docs import get_redoc_html, get_swagger_ui_html
 from fastapi.responses import HTMLResponse, Response
 
-CSS_VERSION = "10"
+CSS_VERSION = "11"
 
 
 def _portal_home() -> str:
@@ -549,13 +549,22 @@ redoc{display:block;background:#ffffff;color:#1f2937;}
 .mqtt-dev-card {
   background:var(--surface2); border:1px solid var(--border); border-radius:10px; padding:14px 16px;
 }
-.mqtt-dev-top { display:flex; align-items:center; justify-content:space-between; gap:8px; margin-bottom:10px; }
+.mqtt-dev-top { display:flex; align-items:center; justify-content:space-between; gap:8px; margin-bottom:10px; flex-wrap:wrap; }
 .mqtt-dev-title { font-size:13.5px; font-weight:700; color:var(--ink); }
+.mqtt-dev-badges { display:flex; align-items:center; gap:6px; flex-wrap:wrap; }
 .mqtt-dev-kv {
-  display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px 12px;
+  display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px 12px;
   font-size:12px; color:var(--ink2);
 }
 .mqtt-dev-kv strong { display:block; color:var(--ink); font-family:'JetBrains Mono',monospace; font-size:11.5px; margin-top:2px; }
+.mqtt-sub-note { display:block; margin-top:2px; font-size:10.5px; color:var(--ink3); font-family:'DM Sans',sans-serif; }
+.mqtt-signal-note {
+  background:var(--bg-alt); border:1px solid var(--border); border-radius:10px;
+  padding:12px 14px; font-size:11.5px; line-height:1.55; color:var(--ink2);
+}
+.mqtt-signal-note-title { font-weight:700; color:var(--ink); margin-bottom:6px; font-size:12px; }
+.mqtt-signal-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(220px,100%),1fr)); gap:8px 14px; }
+.mqtt-signal-item strong { color:var(--ink); }
 .mqtt-table-wrap { width:100%; max-width:100%; overflow-x:auto; -webkit-overflow-scrolling:touch; overscroll-behavior-x:contain; border:1px solid var(--border); border-radius:10px; }
 .mqtt-table { width:100%; border-collapse:collapse; font-size:12px; }
 .mqtt-table th {
@@ -899,6 +908,14 @@ def _portal_html(title: str, version: str, tags: list[dict]) -> str:
 
         <div id="mqtt-stream-body" class="mqtt-body" style="display:none">
           <div id="mqtt-devices-grid" class="mqtt-devices"></div>
+          <div class="mqtt-signal-note">
+            <div class="mqtt-signal-note-title">Patokan Indikator Sinyal &amp; Laju Data SIM800L (Tanpa Ubah Firmware)</div>
+            <div class="mqtt-signal-grid">
+              <div class="mqtt-signal-item"><strong>Sinyal GPS (Satelit &amp; HDOP):</strong> <span class="mono">Bagus</span> (&ge;8 satelit &amp; HDOP &le;1.5) &middot; <span class="mono">Sedang</span> (5&ndash;7 satelit &amp; HDOP &le;2.5) &middot; <span class="mono">Lemah</span> (&lt;5 satelit / HDOP &gt;2.5 / No Fix).</div>
+              <div class="mqtt-signal-item"><strong>Sinyal Kirim SIM800 (Lag):</strong> <span class="mono">Bagus</span> (lag &le;3 dtk) &middot; <span class="mono">Sedang</span> (4&ndash;15 dtk) &middot; <span class="mono">Lemah</span> (&gt;15 dtk / offline &gt;60 dtk).</div>
+              <div class="mqtt-signal-item"><strong>Laju Masuk SIM800 (kbps):</strong> dihitung dari ukuran payload JSON telemetri aktual per detik (SIM800L 2G GPRS normal ~0.15&ndash;0.35 kbps untuk interval 10 dtk).</div>
+            </div>
+          </div>
           <div class="mqtt-table-wrap">
             <table class="mqtt-table">
               <thead>
@@ -910,6 +927,7 @@ def _portal_html(title: str, version: str, tags: list[dict]) -> str:
                   <th>Koordinat</th>
                   <th>Speed</th>
                   <th>Sat / HDOP</th>
+                  <th>Lag / Sinyal</th>
                   <th>Trip</th>
                   <th>Status</th>
                 </tr>
@@ -1072,6 +1090,75 @@ def _portal_html(title: str, version: str, tags: list[dict]) -> str:
         function stopPolling(){{
           if(pollTimer){{ clearInterval(pollTimer); pollTimer = null; }}
         }}
+        function calcLagSec(receivedIso, observedIso){{
+          if(!receivedIso || !observedIso) return null;
+          var r = new Date(receivedIso).getTime();
+          var o = new Date(observedIso).getTime();
+          if(isNaN(r) || isNaN(o)) return null;
+          return Math.max(0, (r - o) / 1000);
+        }}
+        function classifyGpsSignal(gpsValid, sats, hdop){{
+          if(!gpsValid || sats == null || Number(sats) < 5 || (hdop != null && Number(hdop) > 2.5)){{
+            return {{ label: 'Lemah', cls: 'pill-err' }};
+          }}
+          if(Number(sats) >= 8 && (hdop == null || Number(hdop) <= 1.5)){{
+            return {{ label: 'Bagus', cls: 'pill-ok' }};
+          }}
+          return {{ label: 'Sedang', cls: 'pill-warn' }};
+        }}
+        function formatAgeText(ageSec){{
+          if(ageSec == null) return '—';
+          if(ageSec < 60) return ageSec + ' dtk';
+          if(ageSec < 3600) return Math.floor(ageSec / 60) + ' mnt';
+          if(ageSec < 86400) return Math.floor(ageSec / 3600) + ' jam';
+          return Math.floor(ageSec / 86400) + ' hari';
+        }}
+        function classifySim800Link(lagSec, ageSec){{
+          if(ageSec == null) return {{ label: 'Belum Ada', cls: 'pill-warn', text: 'Belum ada data' }};
+          if(ageSec > 60){{
+            return {{
+              label: 'Lemah / Offline',
+              cls: 'pill-err',
+              text: 'Idle ' + formatAgeText(ageSec) + (lagSec != null ? ' · Lag akhir ' + lagSec.toFixed(1) + ' dtk' : '')
+            }};
+          }}
+          if(lagSec == null) return {{ label: 'Sedang', cls: 'pill-warn', text: 'Masuk tanpa waktu GPS' }};
+          if(lagSec <= 3) return {{ label: 'Bagus', cls: 'pill-ok', text: 'Lag ' + lagSec.toFixed(1) + ' dtk' }};
+          if(lagSec <= 15) return {{ label: 'Sedang', cls: 'pill-warn', text: 'Lag ' + lagSec.toFixed(1) + ' dtk' }};
+          return {{ label: 'Lemah', cls: 'pill-err', text: 'Lag ' + lagSec.toFixed(1) + ' dtk' }};
+        }}
+        function calcSim800Throughput(devId, msgs){{
+          var list = (msgs || []).filter(function(m){{ return m.device_id === devId; }});
+          if(!list.length) return null;
+          var burst = [list[0]];
+          for(var i = 1; i < list.length; i++){{
+            var prevT = new Date(list[i - 1].received_at).getTime();
+            var curT = new Date(list[i].received_at).getTime();
+            if(isNaN(prevT) || isNaN(curT) || (prevT - curT) > 120000) break;
+            burst.push(list[i]);
+          }}
+          var totalBytes = 0;
+          for(var j = 0; j < burst.length; j++){{
+            totalBytes += JSON.stringify(burst[j].raw_payload || {{}}).length;
+          }}
+          var lastBytes = JSON.stringify(burst[0].raw_payload || {{}}).length;
+          var spanSec = 10;
+          if(burst.length >= 2){{
+            var newest = new Date(burst[0].received_at).getTime();
+            var oldest = new Date(burst[burst.length - 1].received_at).getTime();
+            if(!isNaN(newest) && !isNaN(oldest) && newest > oldest){{
+              spanSec = Math.max(10, (newest - oldest) / 1000);
+            }}
+          }}
+          var bytesPerSec = totalBytes / spanSec;
+          var kbps = (bytesPerSec * 8) / 1000;
+          var msgPerMin = (burst.length / spanSec) * 60;
+          return {{
+            kbpsText: kbps.toFixed(2) + ' kbps',
+            bytesText: bytesPerSec.toFixed(1) + ' B/dtk',
+            detailText: lastBytes + ' B/pesan · ' + msgPerMin.toFixed(1) + ' msg/mnt'
+          }};
+        }}
 
         async function fetchStream(){{
           if(paused) return;
@@ -1113,6 +1200,8 @@ def _portal_html(title: str, version: str, tags: list[dict]) -> str:
             }}
             subTitle.textContent = 'Auto-refresh tiap 2 detik · Model ETA: ' + (etaInfo && etaInfo.model_version ? etaInfo.model_version : '—');
 
+            var msgs = data.messages || [];
+
             devGrid.innerHTML = (data.devices || []).map(function(dev){{
               var coord = (dev.latitude != null && dev.longitude != null)
                 ? Number(dev.latitude).toFixed(6) + ', ' + Number(dev.longitude).toFixed(6)
@@ -1120,21 +1209,29 @@ def _portal_html(title: str, version: str, tags: list[dict]) -> str:
               var badge = dev.age_from_received_seconds != null && dev.age_from_received_seconds <= 25
                 ? '<span class="pill pill-ok">Online</span>'
                 : '<span class="pill pill-warn">Idle</span>';
+              var devLag = calcLagSec(dev.last_seen_at, dev.last_observed_at);
+              var gpsSig = classifyGpsSignal(dev.gps_valid, dev.satellites, dev.hdop);
+              var netSig = classifySim800Link(devLag, dev.age_from_received_seconds);
+              var rate = calcSim800Throughput(dev.device_id, msgs);
               return '<div class="mqtt-dev-card">' +
                 '<div class="mqtt-dev-top">' +
                   '<div class="mqtt-dev-title">' + esc(dev.device_id) + ' · ' + esc(dev.plate_number) + '</div>' +
-                  badge +
+                  '<div class="mqtt-dev-badges">' + badge +
+                    '<span class="pill ' + netSig.cls + '">SIM800: ' + esc(netSig.label) + '</span>' +
+                  '</div>' +
                 '</div>' +
                 '<div class="mqtt-dev-kv">' +
                   '<div>Koordinat<strong>' + esc(coord) + '</strong></div>' +
                   '<div>Kecepatan<strong>' + (dev.speed_kmh != null ? Number(dev.speed_kmh).toFixed(2) + ' km/jam' : '—') + '</strong></div>' +
-                  '<div>Satelit / HDOP<strong>' + esc(dev.satellites ?? '—') + ' sat · ' + esc(dev.hdop ?? '—') + '</strong></div>' +
+                  '<div>Sinyal GPS<strong><span class="pill ' + gpsSig.cls + '">' + esc(gpsSig.label) + '</span> ' + esc(dev.satellites ?? '—') + ' sat · ' + esc(dev.hdop ?? '—') + '</strong></div>' +
+                  '<div>Koneksi SIM800<strong>' + esc(netSig.text) + '</strong></div>' +
+                  '<div>Laju Data SIM800<strong>' + (rate ? esc(rate.kbpsText + ' (' + rate.bytesText + ')') : '—') + '</strong>' +
+                    (rate ? '<span class="mqtt-sub-note">' + esc(rate.detailText) + '</span>' : '') + '</div>' +
                   '<div>Trip Aktif<strong>' + esc(dev.active_trip_id || 'Belum ada trip') + '</strong></div>' +
                 '</div>' +
               '</div>';
             }}).join('') || '<div class="mqtt-dev-card">Belum ada perangkat terdaftar.</div>';
 
-            var msgs = data.messages || [];
             if(msgs.length && (!selectedMsgId || !msgs.some(function(m){{ return m.message_id === selectedMsgId; }}))){{
               selectedMsgId = msgs[0].message_id;
             }}
@@ -1145,6 +1242,11 @@ def _portal_html(title: str, version: str, tags: list[dict]) -> str:
               var st = m.gps_valid
                 ? '<span class="pill pill-ok">Valid</span>'
                 : '<span class="pill pill-warn">No Fix</span>';
+              var msgLag = calcLagSec(m.received_at, m.observed_at);
+              var msgSig = classifyGpsSignal(m.gps_valid, m.satellites, m.hdop);
+              var netTag = msgLag == null ? '—' : (msgLag <= 3 ? 'Bagus' : (msgLag <= 15 ? 'Sedang' : 'Lemah'));
+              var lagCell = (msgLag != null ? msgLag.toFixed(1) + ' dtk · ' + netTag : 'No GPS') +
+                ' (' + msgSig.label + ')';
               return '<tr data-msgid="' + esc(m.message_id) + '" class="' + (isSel ? 'is-selected' : '') + '">' +
                 '<td>' + esc(fmtWIB(m.received_at)) + '</td>' +
                 '<td>' + esc(fmtWIB(m.observed_at)) + '</td>' +
@@ -1153,10 +1255,11 @@ def _portal_html(title: str, version: str, tags: list[dict]) -> str:
                 '<td>' + esc(coord) + '</td>' +
                 '<td>' + (m.speed_kmh != null ? Number(m.speed_kmh).toFixed(1) + ' km/j' : '—') + '</td>' +
                 '<td>' + esc(m.satellites ?? '—') + ' / ' + esc(m.hdop ?? '—') + '</td>' +
+                '<td>' + esc(lagCell) + '</td>' +
                 '<td>' + esc(m.trip_id || '—') + '</td>' +
                 '<td>' + st + '</td>' +
               '</tr>';
-            }}).join('') || '<tr><td colspan="9" style="text-align:center;padding:18px;">Belum ada pesan telemetri masuk.</td></tr>';
+            }}).join('') || '<tr><td colspan="10" style="text-align:center;padding:18px;">Belum ada pesan telemetri masuk.</td></tr>';
 
             var rowsEl = tbody.querySelectorAll('tr[data-msgid]');
             rowsEl.forEach(function(tr){{
