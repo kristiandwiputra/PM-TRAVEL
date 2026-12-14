@@ -6,7 +6,7 @@ import {
   Maximize2, Menu, Minimize2, Navigation, Play, Plus, RadioTower, RefreshCw, Route, Search, Settings2, ShieldAlert, ShieldCheck, WifiOff, X, Zap,
 } from 'lucide-react'
 import { motion, AnimatePresence } from 'motion/react'
-import { CircleMarker, MapContainer, Marker, Popup, TileLayer, Tooltip, useMap } from 'react-leaflet'
+import { CircleMarker, MapContainer, Marker, Polyline, Popup, TileLayer, Tooltip, useMap } from 'react-leaflet'
 import L from 'leaflet'
 import {
   ApiError, ETA_POLL_INTERVAL_MS, arriveHajimena, cancelTrip, completeTrip, createTrip,
@@ -28,12 +28,159 @@ const mapPointLabels = {
   Kotabumi: 'Karona Kotabumi',
 }
 
-const vehicleIcon = L.divIcon({
-  className: 'pm-vehicle-marker',
-  html: '<span class="pm-vehicle-marker-inner" aria-hidden="true"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.7"><rect x="5" y="3" width="14" height="16" rx="3"/><path d="M5 10h14M8 19v2m8-2v2M9 6h6"/><circle cx="8.5" cy="15" r="1"/><circle cx="15.5" cy="15" r="1"/></svg></span>',
-  iconSize: [38, 38],
-  iconAnchor: [19, 19],
-})
+// Koordinat jalan utama Bandar Lampung (Jl. Kota Raja -> Z.A. Pagar Alam -> Lintas Sumatera -> Hajimena)
+// sebagai rute cadangan apabila layanan routing OSRM sedang tidak terjangkau.
+const KARONA_ROAD_WAYPOINTS = [
+  [-5.409417, 105.257702],
+  [-5.409251, 105.257207],
+  [-5.407885, 105.257558],
+  [-5.403861, 105.259916],
+  [-5.400976, 105.260777],
+  [-5.394553, 105.261767],
+  [-5.389245, 105.261923],
+  [-5.383824, 105.26038],
+  [-5.382522, 105.258808],
+  [-5.379998, 105.253794],
+  [-5.376889, 105.249915],
+  [-5.375965, 105.247448],
+  [-5.37564, 105.244839],
+  [-5.373296, 105.240757],
+  [-5.36904, 105.236884],
+  [-5.368225, 105.235469],
+  [-5.366903, 105.23128],
+  [-5.364348, 105.22764],
+  [-5.361846, 105.225333],
+]
+
+const ROAD_ROUTE_CACHE = new Map()
+
+function haversineMeters(a, b) {
+  if (!a || !b) return 0
+  const toRad = (deg) => (deg * Math.PI) / 180
+  const dLat = toRad(b[0] - a[0])
+  const dLng = toRad(b[1] - a[1])
+  const s1 = Math.sin(dLat / 2)
+  const s2 = Math.sin(dLng / 2)
+  const h = s1 * s1 + Math.cos(toRad(a[0])) * Math.cos(toRad(b[0])) * s2 * s2
+  return 6371000 * 2 * Math.atan2(Math.sqrt(h), Math.sqrt(1 - h))
+}
+
+function bearingDegrees(from, to) {
+  if (!from || !to) return 0
+  const toRad = (deg) => (deg * Math.PI) / 180
+  const toDeg = (rad) => (rad * 180) / Math.PI
+  const lat1 = toRad(from[0])
+  const lat2 = toRad(to[0])
+  const dLng = toRad(to[1] - from[1])
+  const y = Math.sin(dLng) * Math.cos(lat2)
+  const x = Math.cos(lat1) * Math.sin(lat2) - Math.sin(lat1) * Math.cos(lat2) * Math.cos(dLng)
+  return (toDeg(Math.atan2(y, x)) + 360) % 360
+}
+
+function shortestHeadingTarget(currentAngle, targetHeading) {
+  const normCurrent = ((currentAngle % 360) + 360) % 360
+  const normTarget = ((targetHeading % 360) + 360) % 360
+  let delta = normTarget - normCurrent
+  if (delta > 180) delta -= 360
+  if (delta < -180) delta += 360
+  return currentAngle + delta
+}
+
+function createDirectionalVehicleIcon(tone = 'mint') {
+  const strokeColor = tone === 'amber' ? '#b48936' : tone === 'rose' ? '#a58a82' : '#1e6b52'
+  const beamColor = tone === 'amber' ? 'rgba(245, 158, 11, 0.22)' : tone === 'rose' ? 'rgba(225, 109, 86, 0.18)' : 'rgba(14, 165, 233, 0.25)'
+  const arrowColor = tone === 'amber' ? '#d97706' : tone === 'rose' ? '#c2410c' : '#0ea5e9'
+  const modifier = tone === 'mint' ? '' : ` pm-nav-marker--${tone}`
+  const html = `<div class="pm-nav-marker${modifier}" aria-hidden="true">
+    <span class="pm-nav-pulse"></span>
+    <span class="pm-nav-rotator">
+      <svg viewBox="0 0 64 64" width="56" height="56" fill="none">
+        <path d="M18 6 L46 6 L37 25 L27 25 Z" fill="${beamColor}" />
+        <path d="M32 5 L38 14 L34 14 L34 19 L30 19 L30 14 L26 14 Z" fill="${arrowColor}" stroke="#ffffff" stroke-width="1.2" stroke-linejoin="round" />
+        <rect x="22" y="19" width="20" height="31" rx="7" fill="#ffffff" stroke="${strokeColor}" stroke-width="2.2" />
+        <path d="M24.5 27 C24.5 23.2 27.5 21.5 32 21.5 C36.5 21.5 39.5 23.2 39.5 27 L38 30.5 L26 30.5 Z" fill="#19382b" />
+        <rect x="25.5" y="33" width="13" height="10" rx="2.5" fill="#d9e7dc" stroke="#9bb7a5" stroke-width="0.9" />
+        <path d="M26 45 L38 45 L37 47.5 L27 47.5 Z" fill="#324c3d" />
+        <circle cx="25.5" cy="21" r="1.4" fill="#fde047" />
+        <circle cx="38.5" cy="21" r="1.4" fill="#fde047" />
+        <rect x="24.5" y="48.5" width="4" height="1.5" rx="0.7" fill="#ef4444" />
+        <rect x="35.5" y="48.5" width="4" height="1.5" rx="0.7" fill="#ef4444" />
+      </svg>
+    </span>
+  </div>`
+  return L.divIcon({
+    className: 'pm-vehicle-marker',
+    html,
+    iconSize: [56, 56],
+    iconAnchor: [28, 28],
+  })
+}
+
+function useRoadNavigationRoute({ active, startPos, destinationPos, fallbackCoordinates = null }) {
+  const isActive = Boolean(active && startPos && destinationPos)
+  const routeKey = isActive
+    ? `${startPos[0].toFixed(3)},${startPos[1].toFixed(3)}->${destinationPos[0].toFixed(4)},${destinationPos[1].toFixed(4)}`
+    : ''
+  const [routeState, setRouteState] = useState({
+    key: '',
+    coordinates: [],
+    distanceMeters: null,
+  })
+
+  useEffect(() => {
+    if (!isActive || !routeKey) return undefined
+    const cached = ROAD_ROUTE_CACHE.get(routeKey)
+    let cancelled = false
+    const controller = new AbortController()
+    const timer = setTimeout(() => controller.abort(), 6000)
+
+    async function resolveRoute() {
+      if (cached) {
+        await Promise.resolve()
+        if (!cancelled) {
+          setRouteState({ key: routeKey, coordinates: cached.coordinates, distanceMeters: cached.distanceMeters })
+        }
+        return
+      }
+      try {
+        const url = `https://router.project-osrm.org/route/v1/driving/${startPos[1]},${startPos[0]};${destinationPos[1]},${destinationPos[0]}?overview=full&geometries=geojson`
+        const response = await fetch(url, { signal: controller.signal })
+        if (!response.ok) return
+        const payload = await response.json()
+        const route = payload?.routes?.[0]
+        const rawCoords = route?.geometry?.coordinates
+        if (Array.isArray(rawCoords) && rawCoords.length >= 2 && !cancelled) {
+          const coords = rawCoords.map(([lng, lat]) => [lat, lng])
+          const entry = { coordinates: coords, distanceMeters: route.distance ?? null }
+          if (ROAD_ROUTE_CACHE.size >= 40) {
+            const firstKey = ROAD_ROUTE_CACHE.keys().next().value
+            ROAD_ROUTE_CACHE.delete(firstKey)
+          }
+          ROAD_ROUTE_CACHE.set(routeKey, entry)
+          setRouteState({ key: routeKey, ...entry })
+        }
+      } catch {
+        // Pertahankan rute cadangan jalan raya bila OSRM timeout / offline.
+      } finally {
+        clearTimeout(timer)
+      }
+    }
+
+    void resolveRoute()
+    return () => {
+      cancelled = true
+      clearTimeout(timer)
+      controller.abort()
+    }
+  }, [isActive, routeKey, startPos, destinationPos])
+
+  if (!isActive) return { coordinates: [], distanceMeters: null }
+  if (routeState.key === routeKey && routeState.coordinates.length >= 2) {
+    return { coordinates: routeState.coordinates, distanceMeters: routeState.distanceMeters }
+  }
+  const fallback = fallbackCoordinates?.length >= 2 ? fallbackCoordinates : [startPos, destinationPos]
+  return { coordinates: fallback, distanceMeters: null }
+}
 
 const navigation = [
   { name: 'Dashboard', icon: LayoutDashboard },
@@ -538,14 +685,37 @@ function StatCard({ icon: Icon, tone, value, label, detail }) {
   )
 }
 
-function FocusMap({ position, focusKey }) {
+function FocusMap({ position, focusKey, followMode = false, onUserDrag }) {
   const map = useMap()
   const latestPositionRef = useRef(position)
   const lastFocusedKeyRef = useRef(0)
+  const wasFollowingRef = useRef(false)
 
   useEffect(() => {
     latestPositionRef.current = position
   }, [position])
+
+  useEffect(() => {
+    if (!followMode) {
+      wasFollowingRef.current = false
+      return undefined
+    }
+    const handleDragStart = () => {
+      onUserDrag?.()
+    }
+    map.on('dragstart', handleDragStart)
+    if (position?.[0] !== undefined && position?.[1] !== undefined) {
+      if (!wasFollowingRef.current) {
+        wasFollowingRef.current = true
+        map.flyTo(position, Math.max(map.getZoom(), 15), { duration: 0.8 })
+      } else {
+        map.panTo(position, { animate: true, duration: 0.85 })
+      }
+    }
+    return () => {
+      map.off('dragstart', handleDragStart)
+    }
+  }, [followMode, position, map, onUserDrag])
 
   useEffect(() => {
     if (focusKey <= 0 || focusKey === lastFocusedKeyRef.current) return
@@ -554,7 +724,7 @@ function FocusMap({ position, focusKey }) {
     const longitude = targetPos?.[1]
     if (latitude !== undefined && longitude !== undefined) {
       lastFocusedKeyRef.current = focusKey
-      map.flyTo([latitude, longitude], Math.max(map.getZoom(), 13), { duration: 0.8 })
+      map.flyTo([latitude, longitude], Math.max(map.getZoom(), 14), { duration: 0.8 })
     }
   }, [focusKey, map])
   return null
@@ -773,13 +943,14 @@ function FloatingPill({ selectedVehicle, onCenter }) {
   )
 }
 
-function AnimatedVehicleMarker({ vehicle, icon }) {
+function AnimatedVehicleMarker({ vehicle, destinationPos }) {
   const markerRef = useRef(null)
   const posRef = useRef({ lat: vehicle.position[0], lng: vehicle.position[1] })
-  const statusIcon = useMemo(() => L.divIcon({
-    ...icon.options,
-    className: `${icon.options.className} pm-vehicle-marker--${statusTone(vehicle.locationStatus)}`,
-  }), [icon, vehicle.locationStatus])
+  const headingAnchorRef = useRef(vehicle.position)
+  const headingValueRef = useRef(null)
+  const [displayHeading, setDisplayHeading] = useState(null)
+  const tone = statusTone(vehicle.locationStatus)
+  const statusIcon = useMemo(() => createDirectionalVehicleIcon(tone), [tone])
 
   useEffect(() => {
     if (!markerRef.current || !vehicle.position) return
@@ -800,7 +971,45 @@ function AnimatedVehicleMarker({ vehicle, icon }) {
         },
       })
     }
-  }, [vehicle.position])
+
+    let nextRawHeading = headingValueRef.current
+    if (vehicle.heading !== null && vehicle.heading !== undefined && Number.isFinite(Number(vehicle.heading))) {
+      nextRawHeading = Number(vehicle.heading)
+      headingAnchorRef.current = [targetLat, targetLng]
+    } else if (haversineMeters(headingAnchorRef.current, [targetLat, targetLng]) >= 6) {
+      nextRawHeading = bearingDegrees(headingAnchorRef.current, [targetLat, targetLng])
+      headingAnchorRef.current = [targetLat, targetLng]
+    } else if (nextRawHeading === null && destinationPos) {
+      nextRawHeading = bearingDegrees([targetLat, targetLng], destinationPos)
+    }
+
+    let rafId = 0
+    if (nextRawHeading !== null) {
+      const targetAngle = headingValueRef.current === null
+        ? nextRawHeading
+        : shortestHeadingTarget(headingValueRef.current, nextRawHeading)
+      headingValueRef.current = targetAngle
+      const rotator = markerRef.current.getElement()?.querySelector('.pm-nav-rotator')
+      if (rotator) {
+        gsap.to(rotator, {
+          rotation: targetAngle,
+          duration: 0.75,
+          ease: 'power2.out',
+        })
+      }
+      rafId = window.requestAnimationFrame(() => setDisplayHeading(targetAngle))
+    }
+    return () => {
+      if (rafId) window.cancelAnimationFrame(rafId)
+    }
+  }, [vehicle.position, vehicle.heading, destinationPos])
+
+  const headingCardinal = (deg) => {
+    if (deg === null || deg === undefined || !Number.isFinite(deg)) return 'Mengikuti rute'
+    const dirs = ['Utara', 'Timur Laut', 'Timur', 'Tenggara', 'Selatan', 'Barat Daya', 'Barat', 'Barat Laut']
+    const norm = ((deg % 360) + 360) % 360
+    return `${dirs[Math.round(norm / 45) % 8]} (${Math.round(norm)}°)`
+  }
 
   return (
     <Marker ref={markerRef} position={vehicle.position} icon={statusIcon}>
@@ -808,6 +1017,7 @@ function AnimatedVehicleMarker({ vehicle, icon }) {
         <strong>{vehicle.plate}</strong>
         <p>{vehicle.name}</p>
         <small>{statusText[vehicle.locationStatus] ?? vehicle.locationStatus}</small>
+        <p>Arah hadap: {headingCardinal(displayHeading)}</p>
         <p>{formatPosition(vehicle.position)}</p>
         <small>GPS: {formatTime(vehicle.observedAt)}</small>
       </Popup>
@@ -828,11 +1038,28 @@ function MapResizeSync({ trigger }) {
   return null
 }
 
-function LiveMap({ vehicles, selectedVehicle, focusKey, targets, onCenter, children }) {
+function LiveMap({
+  vehicles,
+  selectedVehicle,
+  focusKey,
+  targets,
+  navigation = null,
+  followMode = false,
+  onStopFollow,
+  onCenter,
+  children,
+}) {
   const [mapType, setMapType] = useState('m')
   const [isFullscreen, setIsFullscreen] = useState(false)
   const [isMinimized, setIsMinimized] = useState(false)
   const points = [routeOrigin, ...(targets.length ? targets : defaultTargets)]
+  const routeStart = selectedVehicle?.position ?? navigation?.originPos ?? null
+  const roadRoute = useRoadNavigationRoute({
+    active: Boolean(navigation?.active && routeStart && navigation?.destinationPos),
+    startPos: routeStart,
+    destinationPos: navigation?.destinationPos ?? null,
+    fallbackCoordinates: navigation?.fallbackCoordinates ?? null,
+  })
 
   useEffect(() => {
     if (!isFullscreen) return undefined
@@ -994,6 +1221,18 @@ function LiveMap({ vehicles, selectedVehicle, focusKey, targets, onCenter, child
           />
           <MapResizeSync trigger={isFullscreen} />
           <FitRoute points={points} />
+          {navigation?.active && roadRoute.coordinates.length >= 2 && (
+            <>
+              <Polyline
+                positions={roadRoute.coordinates}
+                pathOptions={{ color: '#0369a1', weight: 9, opacity: 0.72, lineCap: 'round', lineJoin: 'round' }}
+              />
+              <Polyline
+                positions={roadRoute.coordinates}
+                pathOptions={{ color: '#0ea5e9', weight: 5, opacity: 0.96, lineCap: 'round', lineJoin: 'round' }}
+              />
+            </>
+          )}
           {points.map((point, index) => {
             const label = mapPointLabels[point.name] ?? point.name
             return (
@@ -1014,14 +1253,37 @@ function LiveMap({ vehicles, selectedVehicle, focusKey, targets, onCenter, child
             )
           })}
           {vehicles.filter((vehicle) => vehicle.position).map((vehicle) => (
-            <AnimatedVehicleMarker key={vehicle.id} vehicle={vehicle} icon={vehicleIcon} />
+            <AnimatedVehicleMarker
+              key={vehicle.id}
+              vehicle={vehicle}
+              destinationPos={navigation?.destinationPos ?? null}
+            />
           ))}
-          {selectedVehicle?.position && <FocusMap position={selectedVehicle.position} focusKey={focusKey} />}
+          {selectedVehicle?.position && (
+            <FocusMap
+              position={selectedVehicle.position}
+              focusKey={focusKey}
+              followMode={followMode}
+              onUserDrag={onStopFollow}
+            />
+          )}
         </MapContainer>
+        {navigation?.active && navigation?.hudText && (
+          <div className="pm-nav-hud" aria-label="Status navigasi aktif">
+            <span className="pm-nav-hud-dot" aria-hidden="true" />
+            <span>
+              {navigation.hudText}
+              {roadRoute.distanceMeters != null ? ` • ${(roadRoute.distanceMeters / 1000).toFixed(1)} km` : ''}
+            </span>
+          </div>
+        )}
         <div className="map-legend" aria-label="Legenda peta">
-          <span><i className="legend-pin" /> Posisi GPS terakhir</span>
+          <span><i className="legend-arrow" /> Arah Mobil</span>
+          {navigation?.active && roadRoute.coordinates.length >= 2 && (
+            <span><i className="legend-route" /> Rute Aktif</span>
+          )}
           <span><i className="legend-origin" /> Titik awal</span>
-          <span><i className="legend-target" /> Titik singgah</span>
+          <span><i className="legend-target" /> Titik tujuan</span>
         </div>
       </div>
       {children}
@@ -1037,6 +1299,7 @@ function WarningBanner({ message }) {
 function Dashboard({ data, sync, token, onRefresh, onNavigate, onUnauthorized, search, setSearch, filter, setFilter }) {
   const [selectedId, setSelectedId] = useState(null)
   const [focusKey, setFocusKey] = useState(0)
+  const [followMode, setFollowMode] = useState(false)
   const { vehicles, trips, targets } = data
   const selectedVehicle = vehicles.find((vehicle) => vehicle.id === selectedId) ?? vehicles[0] ?? null
   const visibleVehicles = useMemo(() => vehicles.filter((vehicle) => {
@@ -1095,6 +1358,48 @@ function Dashboard({ data, sync, token, onRefresh, onNavigate, onUnauthorized, s
         : 'Tampil saat perjalanan dimulai'
   const warning = sync.error || data.warning
 
+  const mapNavigation = useMemo(() => {
+    if (!activeVehicleTrip) return { active: false, corridor: null }
+    const poolRefs = targets.length ? targets : defaultTargets
+    const hajimenaPos = poolRefs[0]?.position ?? defaultTargets[0].position
+    const kotabumiPos = poolRefs[1]?.position ?? defaultTargets[1].position
+
+    if (!hasLegacyTargets) {
+      const dir = twoWayEta.data?.route_direction ?? readTripRouteHint(activeVehicleTrip.id)
+      const isHtoTk = dir === 'H_to_TK'
+      const destinationName = isHtoTk ? 'Tanjung Karang' : 'Hajimena'
+      const destinationPos = isHtoTk ? routeOrigin.position : hajimenaPos
+      const originPos = isHtoTk ? hajimenaPos : routeOrigin.position
+      const fallbackCoordinates = isHtoTk ? [...KARONA_ROAD_WAYPOINTS].reverse() : KARONA_ROAD_WAYPOINTS
+      const hudText = twoWayMinutesOnly !== null
+        ? `Menuju ${destinationName} • ${twoWayMinutesOnly} mnt`
+        : `Menuju ${destinationName}`
+      return {
+        active: true,
+        originPos,
+        destinationPos,
+        fallbackCoordinates,
+        hudText,
+        corridor: isHtoTk ? ['Hajimena', 'Tanjung Karang'] : ['Tanjung Karang', 'Hajimena'],
+      }
+    }
+
+    const arrivedHajimena = Boolean(activeVehicleTrip.arrivedHajimenaAt)
+    const nextName = arrivedHajimena ? 'Kotabumi' : 'Hajimena'
+    const destinationPos = arrivedHajimena ? kotabumiPos : hajimenaPos
+    const hudText = legacyMinutesOnly !== null
+      ? `Menuju ${activeEtaTarget?.name || nextName} • ${legacyMinutesOnly} mnt`
+      : `Menuju ${nextName}`
+    return {
+      active: true,
+      originPos: arrivedHajimena ? hajimenaPos : routeOrigin.position,
+      destinationPos,
+      fallbackCoordinates: arrivedHajimena ? null : KARONA_ROAD_WAYPOINTS,
+      hudText,
+      corridor: null,
+    }
+  }, [activeVehicleTrip, targets, hasLegacyTargets, twoWayEta.data?.route_direction, twoWayMinutesOnly, legacyMinutesOnly, activeEtaTarget?.name])
+
   return (
     <>
       <PageHeader
@@ -1132,15 +1437,41 @@ function Dashboard({ data, sync, token, onRefresh, onNavigate, onUnauthorized, s
           >
             <Compass size={17} /> Pusatkan kendaraan
           </button>
+          <button
+            className={`nav-follow-btn ${followMode ? 'nav-follow-btn--active' : ''}`}
+            type="button"
+            disabled={!selectedVehicle?.position}
+            onClick={() => setFollowMode((prev) => !prev)}
+            aria-pressed={followMode}
+          >
+            <Navigation size={16} />
+            <span>{followMode ? 'Mode Navigasi: Aktif' : 'Mode Navigasi: Ikuti Mobil'}</span>
+          </button>
         </div>
       </div>
 
-      <div className="corridor-bar"><span><Route size={15} />KORIDOR LAMPUNG</span><div>Tanjung Karang <ArrowRight size={13} /> Hajimena <ArrowRight size={13} /> Kotabumi</div></div>
+      <div className="corridor-bar">
+        <span><Route size={15} />KORIDOR LAMPUNG</span>
+        <div>
+          {mapNavigation.corridor ? (
+            <>
+              {mapNavigation.corridor[0]} <ArrowRight size={13} /> {mapNavigation.corridor[1]}
+            </>
+          ) : (
+            <>
+              Tanjung Karang <ArrowRight size={13} /> Hajimena <ArrowRight size={13} /> Kotabumi
+            </>
+          )}
+        </div>
+      </div>
       <LiveMap
         vehicles={vehicles}
         selectedVehicle={selectedVehicle}
         focusKey={focusKey}
         targets={targets}
+        navigation={mapNavigation}
+        followMode={followMode}
+        onStopFollow={() => setFollowMode(false)}
         onCenter={() => setFocusKey((key) => key + 1)}
       >
         <VehicleList
@@ -1156,8 +1487,16 @@ function Dashboard({ data, sync, token, onRefresh, onNavigate, onUnauthorized, s
         />
       </LiveMap>
       <p className="route-footnote">
-        Garis putus-putus hanya menghubungkan titik referensi koridor, <strong>bukan rute jalan</strong>.
-        {targets.length ? ' Titik tujuan mengikuti konfigurasi operasional.' : ' Titik tujuan menggunakan referensi awal.'}
+        {mapNavigation.active ? (
+          <>
+            Jalur biru menampilkan rute jalan raya menuju tujuan; <strong>ikon mobil berputar sesuai arah hadap perjalanan</strong>.
+          </>
+        ) : (
+          <>
+            Menampilkan posisi kendaraan dan titik referensi koridor.
+            {targets.length ? ' Titik tujuan mengikuti konfigurasi operasional.' : ' Titik tujuan menggunakan referensi awal.'}
+          </>
+        )}
       </p>
 
       <div className="detail-grid">
@@ -2252,6 +2591,17 @@ function PassengerTrackPage({ code, onBack }) {
     eta: t.eta,
   }))
 
+  const nextPassengerTarget = targets.find((t) => !(t.name === 'Hajimena' && trip?.arrived_hajimena_at)) ?? targets[0] ?? null
+  const passengerNav = trip?.status === 'active' && nextPassengerTarget?.position
+    ? {
+      active: true,
+      originPos: routeOrigin.position,
+      destinationPos: nextPassengerTarget.position,
+      fallbackCoordinates: nextPassengerTarget.name === 'Hajimena' ? KARONA_ROAD_WAYPOINTS : null,
+      hudText: `Menuju ${nextPassengerTarget.name}`,
+    }
+    : { active: false }
+
   return (
     <div className="passenger-shell">
       <header className="passenger-topbar">
@@ -2289,6 +2639,7 @@ function PassengerTrackPage({ code, onBack }) {
           selectedVehicle={vehicleObj}
           focusKey={focusKey}
           targets={targets}
+          navigation={passengerNav}
           onCenter={() => setFocusKey((k) => k + 1)}
         />
 

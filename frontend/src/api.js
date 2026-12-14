@@ -144,6 +144,7 @@ function normalizeVehicle(raw) {
     observedAt: null,
     receivedAt: null,
     ageSeconds: null,
+    heading: null,
   }
 }
 
@@ -185,6 +186,7 @@ function normalizeLocation(raw, vehicle) {
     gpsStatus: location.gps_status ?? outer.gps_status ?? 'no_data',
     ageSeconds,
     locationStatus,
+    heading: numeric(location.heading ?? location.course ?? outer.heading ?? outer.course),
   }
 }
 
