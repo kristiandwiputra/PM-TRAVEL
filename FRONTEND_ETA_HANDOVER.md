@@ -23,26 +23,26 @@ Semua endpoint di bawah memerlukan `Authorization: Bearer <JWT>` dari `POST /api
 
 ```json
 {
-  "device_id": "PMT-001",
-  "trip_id": "TRIP-20261214-EXAMPLE",
+  "device_id": "QA-PM10-6109a70787a0",
+  "trip_id": "TRIP-20261214-667BE9F5303C",
   "origin": "Tanjung Karang",
   "destination": "Hajimena",
   "route_direction": "TK_to_H",
-  "predicted_remaining_seconds": 420.0,
-  "predicted_remaining_minutes": 7.0,
-  "estimated_arrival_time": "2026-12-14T02:26:03+00:00",
+  "predicted_remaining_seconds": 683.8,
+  "predicted_remaining_minutes": 11.4,
+  "estimated_arrival_time": "2026-12-14T16:48:28.593061Z",
   "model_name": "RandomForestRegressor",
   "model_version": "base_TK_to_H-5538273841ac",
-  "gps_observed_at": "2026-12-14T02:19:00Z",
-  "gps_received_at": "2026-12-14T02:19:02Z",
-  "gps_age_seconds": 3.0,
-  "prediction_generated_at": "2026-12-14T02:19:03Z",
+  "gps_observed_at": "2026-12-14T16:37:04.795871Z",
+  "gps_received_at": "2026-12-14T16:37:04.795871Z",
+  "gps_age_seconds": 0.0,
+  "prediction_generated_at": "2026-12-14T16:37:04.841599Z",
   "eta_status": "available",
   "message": "ETA tersedia"
 }
 ```
 
-Contoh JSON di atas menunjukkan **bentuk respons**, bukan hasil database produksi. Respons aktual perlu diverifikasi setelah deployment. Timestamp menggunakan ISO 8601 berzona; tampilkan `estimated_arrival_time` di zona WIB pada UI. `predicted_remaining_seconds` adalah sisa waktu sejak `prediction_generated_at`; `gps_age_seconds` dihitung dari **waktu observasi** GPS. `model_version` mengikat varian dan hash artefak. `device_id`, `trip_id`, `origin`, `destination`, dan `route_direction` mengidentifikasi sumber prediksi.
+JSON di atas adalah **respons aktual pengujian integrasi lokal** (HTTP 200, fixture QA yang di-rollback), bukan prediksi dari kendaraan produksi. Di domain AWS, endpoint terautentikasi terverifikasi HTTP 200; belum ada trip baru dua arah untuk menghasilkan prediksi live produksi. Timestamp menggunakan ISO 8601 berzona; tampilkan `estimated_arrival_time` di zona WIB pada UI. `predicted_remaining_seconds` adalah sisa waktu sejak `prediction_generated_at`; `gps_age_seconds` dihitung dari **waktu observasi** GPS. `model_version` mengikat varian dan hash artefak. `device_id`, `trip_id`, `origin`, `destination`, dan `route_direction` mengidentifikasi sumber prediksi.
 
 Status: `available` (GPS <=30 dtk), `delayed` (30-60 dtk; tampilkan peringatan usia), `offline` (>60 dtk; sembunyikan ETA), `invalid_gps`, `no_active_trip`, `unsupported_route`, `unavailable` (belum ada GPS/perangkat), `arrived` (trip diselesaikan operator). Untuk semua status selain available/delayed, prediksi numerik dan waktu tiba bernilai null. Jangan menyebut prediksi nol sebagai arrived. Jika koneksi kembali, polling berikutnya otomatis memakai GPS terbaru.
 
