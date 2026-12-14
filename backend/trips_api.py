@@ -1,6 +1,7 @@
 """PM_10 operator/admin API. Protected by user role AND resource ownership."""
 import hashlib
 import math
+import logging
 import secrets
 from datetime import datetime, timezone
 from uuid import UUID, uuid4
@@ -21,6 +22,7 @@ from api_schemas import (
 )
 
 router = APIRouter(prefix='/api/trips', tags=['Trips'], responses=PROTECTED_RESPONSES)
+logger = logging.getLogger(__name__)
 
 
 @router.get('/{trip_id}/eta', response_model=TwoWayETAResponse,
@@ -101,7 +103,12 @@ def get_two_way_eta(trip_id: str, user=Depends(require_roles('operator', 'admin'
     history.sort(key=lambda r: (r['received_at'], r['observed_at']))
     if history[-1]['message_id'] != latest['message_id']:
         history = [r for r in history if r['observed_at'] < latest['observed_at']] + [dict(latest)]
-    result = predict_two_way(history, trip['started_at'], route, now)
+    try:
+        result = predict_two_way(history, trip['started_at'], route, now)
+    except Exception:
+        logger.exception('ETA inference failed for trip %s', trip_id)
+        response.update(eta_status='error', message='Prediksi ETA sementara gagal; coba lagi')
+        return response
     response.update({k: result[k] for k in ('predicted_remaining_seconds', 'estimated_arrival_time',
                                             'gps_age_seconds', 'model_name', 'model_version')})
     response['predicted_remaining_minutes'] = round(result['predicted_remaining_seconds']/60, 2)

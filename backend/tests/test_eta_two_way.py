@@ -41,6 +41,13 @@ class TwoWayETA(unittest.TestCase):
         self.assertEqual(self._endpoint(status='completed')['eta_status'], 'arrived')
         self.assertEqual(self._endpoint(direction=None)['eta_status'], 'unsupported_route')
 
+    def test_inference_error_is_explicit_and_does_not_expose_exception(self):
+        with patch('trips_api.predict_two_way', side_effect=RuntimeError('internal diagnostic')):
+            response = self._endpoint()
+        self.assertEqual(response['eta_status'], 'error')
+        self.assertIsNone(response['estimated_arrival_time'])
+        self.assertNotIn('internal diagnostic', response['message'])
+
     def test_both_real_artifacts_and_feature_contract(self):
         loaded = models()
         self.assertEqual(set(loaded), {'H_to_TK', 'TK_to_H'})

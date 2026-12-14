@@ -247,7 +247,7 @@ class TwoWayETAResponse(BaseModel):
     gps_age_seconds: float | None
     prediction_generated_at: datetime
     eta_status: Literal['available', 'delayed', 'offline', 'invalid_gps',
-                        'no_active_trip', 'unsupported_route', 'unavailable', 'arrived']
+                        'no_active_trip', 'unsupported_route', 'unavailable', 'arrived', 'error']
     message: str
 
 
