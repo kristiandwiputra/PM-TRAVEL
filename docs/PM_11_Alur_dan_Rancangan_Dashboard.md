@@ -191,3 +191,22 @@ Pada sesi *walkthrough* internal tim yang dihadiri seluruh anggota, disepakati 5
 - **Status Gambar 5.6 Proposal**: Wireframe awal pada Gambar 5.6 proposal proyek mandiri telah direvisi dan diselaraskan secara penuh menjadi tata letak antarmuka modern responsif sebagaimana didokumentasikan pada Bagian 3 dokumen ini.
 - **Versi Desain Acuan**: Versi desain **v1.1** pada dokumen ini disepakati menjadi **acuan resmi tunggal (*Single Source of Truth*)** bagi implementasi antarmuka pada kartu **PM_12**.
 - Seluruh 10 butir checklist pada **Issue #12 (PM_11)** telah dipenuhi secara menyeluruh.
+
+---
+
+## 9. Catatan Revisi Penyelarasan Aktual (25 Desember 2026)
+
+Sejak versi 1.1 disepakati pada 27 November 2026, implementasi antarmuka telah berkembang mengikuti **User Manual NEXUS Tracker v1.0** dan commit `f26edfe`. Perbedaan utama dari rancangan awal di atas:
+
+| Aspek | Rancangan Awal (v1.1) | Kondisi Aktual (`f26edfe` / User Manual v1.0) |
+| --- | --- | --- |
+| **Branding & domain** | PM-TRAVEL (lingkungan lokal) | **NEXUS Tracker** (*Track With The Journey!*), `https://nexus-tracker.duckdns.org` |
+| **Peran pengguna** | Operator & Admin (dasar) + Penumpang | **3 peran tegas**: **Admin HQ** (kelola operator & armada), **Operator Agen** (cabang & jadwal loket), dan **Penumpang** (tanpa login) |
+| **Kode akses penumpang** | Kode akses acak 192-bit | **Kode tiket 6 digit angka** (+ opsi tautan resmi) yang dapat dibuat ulang (`Generate / Buat Ulang Kode 6 Digit`) |
+| **Pilihan rute & ETA** | 1 arah penuh ke Kotabumi; ETA *Belum tersedia (PM_15)* | **Dua arah** (`Tanjung Karang → Hajimena` & `Hajimena → Tanjung Karang`) dengan **Random Forest V1** aktif (polling ETA 10 dtk, 9 status API) + opsi **Koridor penuh** ke Kotabumi (tanpa model baru) |
+| **Kontrol peta** | Peta Leaflet dasar | Pilihan lapisan **Peta Jalan / Satelit / Medan**, **Mode Navigasi: Ikuti Mobil**, garis rute mengikuti jalan, dan **Layar Penuh** |
+| **Platform** | Web responsif (mulai 360 px) | Web responsif + aplikasi mobile **Capacitor Android & iOS** (`id.nexustrack.app`) |
+| **Portal teknis** | Tanpa portal khusus | Portal admin backend di `/backend` dengan **Live Telemetry Stream (MQTT)** |
+
+*Status kartu GitHub `PM_11` (Issue #12): sudah `CLOSED`.*
+

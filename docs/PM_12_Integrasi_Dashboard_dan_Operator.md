@@ -149,6 +149,25 @@ Cadangan baris terkait dibuat secara lokal dalam file `.tmp` yang diabaikan Git.
 Setelah commit transaksi, armada yang tersisa adalah **PMT-TEST-001**, terhubung
 ke perangkat fisik **PMT-001**. Data perangkat fisik tetap dipertahankan.
 
+---
+
+## 6. Pembaruan Implementasi Lanjutan (Desember 2026)
+
+Perubahan besar pada implementasi **PM_12** setelah 27 November 2026 (selaras dengan **User Manual NEXUS Tracker v1.0** dan **Draf Laporan Akhir**):
+
+| Fitur / Perubahan | Bukti Repositori | Keterangan |
+| --- | --- | --- |
+| **Branding NEXUS & Mobile App (Capacitor)** | `frontend/capacitor.config.json` (`id.nexustrack.app`), `frontend/android/`, `frontend/ios/`, `.github/workflows/build-mobile.yml` | Build diarahkan ke domain HTTPS **`https://nexus-tracker.duckdns.org`** |
+| **Integrasi ETA Dua Arah Random Forest V1** | [docs/FRONTEND_ETA_INTEGRATION.md](FRONTEND_ETA_INTEGRATION.md), [FRONTEND_ETA_HANDOVER.md](../FRONTEND_ETA_HANDOVER.md), commit `e6cae30` | Polling 10 detik, 9 status API (`available`, `delayed`, `offline`, `invalid_gps`, `no_active_trip`, `unsupported_route`, `unavailable`, `arrived`, `error`); rute Kotabumi tetap terpisah |
+| **Tiga Peran, Manajemen Operator & Kode Tiket 6 Digit** | `backend/admin_api.py`, `backend/migrations/versions/f3b8c901_three_roles_operator_branch_6digit.py`, `backend/tests/test_three_roles.py`, commit `f26edfe` | Menggantikan kode akses 192-bit menjadi **kode tiket 6 digit angka** untuk penumpang; mendukung penugasan cabang operator dan fitur *Salin Kode* |
+| **Portal Admin Backend & Live MQTT** | `backend/backend_ui.py`, Issue `#31` (`CLOSED`) | Pemantauan telemetri mentah MQTT langsung di `/backend` khusus administrator |
+| **Mode Peta & UX Navigasi** | `frontend/src/App.jsx`, `frontend/src/App.css`, commit `255f6b8`, `6a8bddf`, `353105d`, `56f345e` | Polyline mengikuti jalan, *directional car heading*, *follow mode*, dan tampilan kartu *Estimasi Tiba* tunggal |
+
+> **Catatan Kejujuran Pengujian:** Sesuai keterangan **User Manual NEXUS Tracker v1.0** (23 Desember 2026), beberapa alur (login, hak penuh admin, dan siklus trip aktif produksi) didokumentasikan mengacu pada kode sumber proyek dan **belum seluruhnya diuji dengan transaksi nyata di produksi**. Pengujian terpadu & UAT responden asli tetap menjadi ruang lingkup **PM_17** dan **PM_18**.
+
+*Status kartu GitHub `PM_12` (Issue #13): sudah `CLOSED`.*
+
+
 Pembersihan ini adalah perubahan **data lokal**, sehingga tidak menghasilkan diff
 kode dan tidak menghapus data pada database milik anggota lain melalui `git pull`.
 Modul, endpoint, migrasi, serta dokumentasi PM_10 tetap digunakan oleh aplikasi.
