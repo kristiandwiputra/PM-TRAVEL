@@ -37,6 +37,20 @@
 - [ ] **Retensi 90 hari (`TC-S04`):** Verifikasi prosedur penghapusan GPS mentah berumur >90 hari (gunakan data uji berumur).
 - [ ] **Keamanan & konfigurasi:** HTTPS `nexus-tracker.duckdns.org`, kredensial MQTT & JWT tidak disimpan di repositori publik.
 
+### 1.3 Ringkasan Bukti Log Historis Aktual *(Sumber: `Pengujian_Fungsional_Nexus_Tracker.md`, 22 Des 2026)*
+
+| ID Audit | Lingkup Uji | Hasil Aktual (Berdasarkan Log) | Status | Tanggal / Lingkungan |
+| :---: | --- | --- | --- | --- |
+| **I05** | Sampling GPS saat jaringan bermasalah | 1.800 monitor `GPS VALID` & 180 baris `BUFFER` (`seq 2–181`) selama 30 mnt | **Lulus terbatas (log)** | 13 Des 2026 (`23:08–23:38 WIB`) |
+| **I07** | Software restart saat GSM gagal (`CSQ=0`) | 3× *software restart* OK, namun registrasi tetap gagal; FIFO penuh, 7 drop | **Tidak memenuhi pada sesi** | 12 Des 2026 (`00:05–00:15 WIB`) |
+| **I08 / I09** | *Auto-relay* (`GPIO23`) & *software restart* ≥60 dtk | Pemicu tidak tercapai pada dua capture 13 Des (nol log *event* HW) | **Belum dibuktikan** | 13 Des 2026 |
+| **M06** | MQTT QoS 1 sampai ACK aplikasi (`7m33s`) | 55 PUBACK, **54 ACK** (51 *stored* + 3 *duplicate*), FIFO sempat `0/60` | **Lulus terbatas (log)** | 13 Des 2026 (`22:34–22:42 WIB`) |
+| **M07** | Retry & deduplikasi saat ACK hilang | `seq 3, 23, 46` tidak ganda di DB; ACK *duplicate* memulihkan FIFO | **Lulus terbatas (log)** | 13 Des 2026 (`22:34 WIB`) |
+| **M08** | PUBACK bukan bukti ACK aplikasi | `seq 91–95`: 5 PUBACK & 5 *stored* DB, hanya 4 ACK di serial (`seq 95` tunggu) | **Lulus terbatas (log)** | 13 Des 2026 (`23:08–23:38 WIB`) |
+| **M09 / M10** | Keberlanjutan MQTT/TLS 30 mnt & FIFO `drop-oldest` | 24m43s awal tanpa kiriman; 5 pesan DB, **117 baris `DROP_OLDEST`**, FIFO `60/60` | **Overflow jalan; kinerja tidak memenuhi** | 13 Des 2026 (`23:08–23:38 WIB`) |
+| **D03 / D04** | Insert unik & deduplikasi di PostgreSQL AWS | 5 pesan unik tersimpan (`16:33:18–25 UTC`); 3 *duplicate* tidak ganda | **Lulus terbatas (log)** | 13 Des 2026 (AWS historis) |
+| **M02** | Autentikasi, ACL, retained, TLS, reconnect lokal (`PM_06`) | Satu dokumen menandai belum dicentang, dokumen lain menyatakan sudah | **Bukti bertentangan** | Mosquitto lokal (tgl tidak dicatat) |
+
 **Rekomendasi Status Kanban `PM_17` (Issue #18):** **`In progress`**
 
 ---
