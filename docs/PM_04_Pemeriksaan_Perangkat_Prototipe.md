@@ -68,7 +68,10 @@ Alur logika *recovery* pada firmware:
 3. Penyambungan kembali daya dengan waktu tunggu *boot* **8 detik**.
 4. Upaya koneksi ulang GSM/GPRS dan MQTT.
 
-**Status verifikasi:** Logika tersedia pada rancangan firmware & kode diagnostik ([firmware/Relay_GPIO23_Diagnostic/Relay_GPIO23_Diagnostic.ino](file:///c:/Users/A%20C%20E%20R/Documents/KULIAH/PROYEK%20MANDIRI/PM-TRAVEL/firmware/Relay_GPIO23_Diagnostic/Relay_GPIO23_Diagnostic.ino)). **Bukti sukses *recovery* otomatis fisik belum tersedia.** Selain itu, file firmware lengkap `PM_TRAVEL_Firmware_Recovery_SEMHAS.ino` yang disebut pada draf belum diunggah ke folder `firmware/`.
+**Status verifikasi:** Logika tersedia pada rancangan firmware & kode diagnostik ([firmware/PM_TRAVEL_Firmware_Recovery_SEMHAS.ino](../firmware/PM_TRAVEL_Firmware_Recovery_SEMHAS.ino) — salinan aman ter-redaksi, *build ID* `recovery-aws-radio-diag-20261213`, SHA-256 `f857393d1f9ffcf9fbc5c06544eb2f2a5140f5ba5469336fc565fc92b59a0588`, serta [firmware/Relay_GPIO23_Diagnostic/Relay_GPIO23_Diagnostic.ino](../firmware/Relay_GPIO23_Diagnostic/Relay_GPIO23_Diagnostic.ino)).  
+- **Konfigurasi MQTT/TLS terverifikasi di source:** `nexus-tracker.duckdns.org:8883` (`FixedIPClient` ke `3.24.114.164:8883`), **TLS 1.2** dengan CA cert publik, QoS 1, FIFO 60 pesan / `drop-oldest`, `AUTO_SOFTWARE_RESTART_ENABLED=true`.  
+- **Bukti historis serial COM11 (`13 Des 2026`, 7 mnt 33 dtk):** 55 PUBACK, **54 ACK** (51 *stored*, 3 *duplicate*), FIFO sempat `0/60`, `dropped=0`, **nol log relay** — artinya **bukti sukses *recovery* otomatis fisik belum tersedia**.  
+- **Catatan audit BOM (`Konfirmasi_Hardware_SEMHAS.md`):** item **sekring 5 A** dan nama **Box X6 / Multi X1** tidak tercatat di BOM proposal awal dan perlu dicocokkan saat finalisasi foto/nota.
 
 ---
 
@@ -78,10 +81,10 @@ Alur logika *recovery* pada firmware:
 - [x] Mencatat perubahan dari powerbank/LM2596 (rencana awal) ke aki Yuasa/step-down digital 5 V (realisasi aktual).
 - [x] Mencatat pemetaan pin firmware (`GPIO16`, `GPIO17`, `GPIO18`, `GPIO19`, `GPIO23`).
 - [x] Menyimpan sketsa diagnostik relay & SIM800L di repositori (`firmware/Relay_GPIO23_Diagnostic/`, `firmware/SIM800L_Diagnostic/`).
+- [x] **Unggah salinan aman firmware recovery** (`firmware/PM_TRAVEL_Firmware_Recovery_SEMHAS.ino`, 4 kredensial disamarkan `REDACTED_...`).
 - [ ] **Konfirmasi *wiring* fisik** dan unggah skematik wiring final.
 - [ ] **Dokumentasi foto perakitan lengkap**: breadboard, pemasangan GPS/ESP32/SIM800L V2, relay, Box X6, tutup akrilik, antena, dan foto akhir.
 - [ ] **Bukti uji kelistrikan & *recovery* otomatis fisik** pada konfigurasi aki Yuasa + relay *(jangan menyimpulkan durasi tahan aki hanya dari kapasitas 5 Ah tanpa pengukuran)*.
-- [ ] **Unggah file firmware final** (`PM_TRAVEL_Firmware_Recovery_SEMHAS.ino`) ke repositori `firmware/`.
 - [ ] **Rekonsiliasi harga/nota/RAB** *(ditunda ke tahap khusus anggaran / Lampiran K)*.
 
 **Rekomendasi Status Kanban `PM_04` (Issue #4):** **`In review`** (belum dipindah ke *Done* sampai bukti foto, wiring fisik, dan uji *recovery* otomatis tersedia).
