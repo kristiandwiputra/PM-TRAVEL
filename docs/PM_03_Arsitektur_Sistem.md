@@ -8,7 +8,7 @@
 
 Sistem menggunakan **ESP32**, **GPS GY-NEO6M**, **SIM800L V2**, dan **relay recovery (GPIO23)** dengan catu daya portabel **aki Yuasa YTZ6V 12 V, 5 Ah** untuk mengirimkan lokasi kendaraan melalui MQTT setiap 10 detik.
 
-Pada rencana proposal awal, layanan pusat direncanakan berjalan pada VPS Biznet Gio. Pada realisasi aktual, layanan pusat di-deploy pada **AWS (akun student Politeknik Negeri Lampung)** dengan domain HTTPS **`https://nexus-tracker.duckdns.org`**.
+Pada rencana proposal awal, layanan pusat direncanakan berjalan pada VPS Biznet Gio. Pada realisasi aktual, layanan pusat di-deploy pada **AWS EC2 (`nexus-server`, `c7i-flex.large`, `ap-southeast-2`)** — gratis melalui kredit/free tier AWS dengan verifikasi kartu **Visa Bank Jago** — menggunakan domain HTTPS **`https://nexus-tracker.duckdns.org`**. *(Koreksi: draf sementara sebelumnya sempat menulis "akun student Polinela".)*
 
 ## 2. Arsitektur Perangkat dan Komunikasi
 
@@ -57,12 +57,16 @@ Penjelasan:
 
 ## 4. Infrastruktur Cloud (Perubahan dari Rencana Awal)
 
-| Aspek | Rencana Proposal | Realisasi Aktual |
+| Aspek | Rencana Proposal | Realisasi Aktual (Screenshot Konsol AWS, 25 Des 2026) |
 | --- | --- | --- |
-| Penyedia cloud | VPS Biznet Gio (NEO Lite MS 4.2: 2 vCPU, RAM 4 GB, SSD 60 GB) | **AWS** (akun student Polinela) |
-| Domain | Domain `.my.id` | **`nexus-tracker.duckdns.org`** (HTTPS) |
-| Hosting frontend | Nginx pada VPS (dokumen lain sempat menyebut Cloudflare Pages) | Dilayani melalui HTTPS di server produksi AWS + build mobile Capacitor |
-| Spesifikasi instance | 2 vCPU, RAM 4 GB, SSD 60 GB | *Menyusul (perlu dilengkapi bukti konfigurasi instance AWS)* |
+| Penyedia cloud | VPS Biznet Gio (NEO Lite MS 4.2) | **AWS EC2** (`nexus-server`, `i-071e91e86bd1a35ac`, verifikasi **Visa Bank Jago**) |
+| Tipe instance & region | 2 vCPU, RAM 4 GB, SSD 60 GB | **`c7i-flex.large`** · **`ap-southeast-2b` (Sydney)** |
+| Penyimpanan | SSD 60 GB | EBS **`20 GB`** (`vol-0304d3dedbb9cbdb2`, `/dev/sda1`, **terenkripsi**) |
+| IP publik & domain | Domain `.my.id` | Elastic IP **`3.24.114.164`** (`nexus-elastic-ip`) · **`https://nexus-tracker.duckdns.org`** |
+| Security Group | — | `TCP 22` (`103.151.63.4/32`), **`TCP 8883` MQTT TLS (`0.0.0.0/0`)**, `TCP 443` HTTPS (`0.0.0.0/0`) |
+| Hosting frontend | Nginx pada VPS (dokumen lain sempat menyebut Cloudflare Pages) | Dilayani melalui HTTPS di server AWS + aplikasi mobile Capacitor |
+
+Rincian lengkap deployment, penyebab timeout SSH/HTTPS, dan sisa pekerjaan `PM_16` ada di [PM_16_Deployment_AWS.md](PM_16_Deployment_AWS.md).
 
 Layanan inti:
 - Mosquitto MQTT Broker.
