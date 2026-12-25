@@ -12,11 +12,11 @@
 
 | Issue | Kartu | PIC / Assignee | Status GitHub Saat Ini | Rekomendasi Status Baru | Bukti Repo / Catatan Penyelarasan |
 | :---: | --- | --- | :---: | :---: | --- |
-| `#1` | **PM_01** — Repositori & Kanban | Semua tim | `OPEN` | **`Done` / `CLOSED`** | Semua checklist `[x]`; tambah catatan rebranding NEXUS & folder Capacitor |
-| `#2` | **PM_02** — Kebutuhan & batasan | `Maulanaaar` | `CLOSED` | Tetap **`CLOSED`** | Perubahan dari proposal (aki, AWS, `H↔TK`) dicatat di Bab 7.2 Laporan |
-| `#3` | **PM_03** — Arsitektur & format data | `Maulanaaar` | `CLOSED` | Tetap **`CLOSED`** | Tautkan commit **`ca52344`** ([PM_03_Arsitektur_Sistem.md](PM_03_Arsitektur_Sistem.md)) |
-| `#4` | **PM_04** — Perangkat prototipe | `Maulanaaar` | `OPEN` | **`In review`** | Tautkan commit **`b4e72dd`** ([PM_04_Pemeriksaan_Perangkat_Prototipe.md](PM_04_Pemeriksaan_Perangkat_Prototipe.md)); tunggu foto perakitan, wiring fisik, & bukti recovery relay |
-| `#5` | **PM_05** — Baca data GPS ESP32 | `Arielivanpermana1` | `OPEN` | **`In review`** | Bukan assignee `Maulanaaar`; pinout `GPIO16/17` sudah ada di `PM_TRAVEL_ESP32_PM08_FINAL.ino`, tinggal bukti log serial & file `PM_TRAVEL_Firmware_Recovery_SEMHAS.ino` |
+| `#1` | **PM_01** — Repositori & Kanban | Semua tim | `CLOSED` | Tetap **`CLOSED`** | Semua `12/12` checklist `[x]`; README sudah selaras ke NEXUS (`bcaaffa`) |
+| `#2` | **PM_02** — Kebutuhan & batasan | `Maulanaaar` | `CLOSED` | Tetap **`CLOSED`** | Centang butir ke-12 di UI GitHub (`11/12` → `12/12`; sudah diisi di [PM_02_Kebutuhan_dan_Batasan.md](PM_02_Kebutuhan_dan_Batasan.md)) |
+| `#3` | **PM_03** — Arsitektur & format data | `Maulanaaar` | `CLOSED` | Tetap **`CLOSED`** | Tautkan commit **`ca52344`** & **`85b96b9`** ([PM_03_Arsitektur_Sistem.md](PM_03_Arsitektur_Sistem.md)) |
+| `#4` | **PM_04** — Perangkat prototipe | `Maulanaaar` | `OPEN` | **`In review`** | Tautkan commit **`b4e72dd`** & **`e0ae1a6`** ([PM_04_Pemeriksaan_Perangkat_Prototipe.md](PM_04_Pemeriksaan_Perangkat_Prototipe.md)); tunggu foto perakitan, wiring fisik, & bukti recovery relay |
+| `#5` | **PM_05** — Baca data GPS ESP32 | `Maulanaaar`, `Arielivanpermana1` | `OPEN` | **`In review`** | Assignee kini 2 orang (`Maulanaaar` ditambahkan bersama `Arielivanpermana1`); pinout `GPIO16/17` & firmware aman `SEMHAS` sudah ada di `firmware/`, tinggal bukti log serial mentah valid/invalid & versi pustaka |
 | `#6` | **MEET_01** — Judul & konsep awal | Semua tim | `CLOSED` | Tetap **`CLOSED`** | — |
 | `#7` | **PM_06** — Broker MQTT & koneksi | `kristiandwiputra` | `CLOSED` | Tetap **`CLOSED`** | — |
 | `#8` | **PM_07** — ESP32 → GSM/MQTT | `sendiaryadita` | `OPEN` | **`In review`** | Update ke **SIM800L V2 + Relay GPIO23**, tautkan `firmware/SIM800L_Diagnostic/`, bukti 15 trip lokal & keterbatasan lag 2G |
@@ -33,18 +33,18 @@
 | `#19` | **PM_18** — Uji lapangan, daya & UAT | Semua tim | `OPEN` | **`To do` / `In progress`** | Ganti powerbank → aki Yuasa; isi hasil UAT & kuesioner **SUS asli** (target rata-rata `≥68`) |
 | `#20` | **PM_19** — Dokumentasi & demo | Semua tim | `OPEN` | **`In progress`** | Lampiran A–L, User Manual v1.0, Filosofi & Logo NEXUS, Draf Laporan Akhir |
 | `#21` | **MEET_02** *(duplikat kosong)* | *(kosong)* | `OPEN` | **`CLOSED` (Duplicate)** | Duplikat dari **`#22`** — tutup sebagai duplikat |
-| `#22` | **MEET_02** *(terisi 13 Okt 2026)* | Semua tim | `OPEN` | **`CLOSED` / `Done`** | Sudah berisi keputusan & peserta 13 Oktober 2026 |
-| `#23–#29` | **MEET_03** s.d. **MEET_09** | Semua tim | `OPEN` | Sesuai jadwal aktual | Isi tanggal meeting, notulen, & bukti sebenarnya (Lampiran J) |
+| `#22` | **MEET_02** *(terisi 13 Okt 2026)* | Semua tim | `CLOSED` | Tetap **`CLOSED`** | `13/13` checklist `[x]`; sudah berisi keputusan & peserta 13 Oktober 2026 |
+| `#23–#29` | **MEET_03** s.d. **MEET_09** | Semua tim | `OPEN` | Sesuai rapat aktual | Draf notulen siap-copas tersedia di [MEET_03_sd_09_Notulen_dan_Rekap_Rapat.md](MEET_03_sd_09_Notulen_dan_Rekap_Rapat.md) (`d0d0083`); konfirmasi tanggal aktual |
 | `#31` | **PM_08 / NFR-12** — Live MQTT Admin | `sendiaryadita` | `CLOSED` | Tetap **`CLOSED`** | Portal `/backend` sudah aktif |
 
 ---
 
 ## 2. Catatan Penting Tentang `PM_05` (Issue #5)
 
-- **Assignee di GitHub:** **`Arielivanpermana1`** (bukan `Maulanaaar`).
-- **Status di repo:** Pembacaan GPS NEO-6M (`GPIO16/17`) sudah terbukti ada pada `firmware/PM_TRAVEL_ESP32_PM08_FINAL.ino` dan menghasilkan **1.186 titik GPS mentah di 15 perjalanan**.
-- **Yang belum ada:** Log serial mentah contoh invalid/belum fix yang ditautkan ke issue, serta file firmware `PM_TRAVEL_Firmware_Recovery_SEMHAS.ino` yang disebut di Draf Laporan (Bagian 7.6.1).
-- **Rekomendasi untuk Maulana (sebagai PM):** Jangan mengambil alih edit firmware `PM_05` tanpa koordinasi dengan Ariel; cukup **berikan komentar pengingat** di Issue `#5` agar Ariel mengunggah log serial GPS & file firmware final.
+- **Assignee di GitHub (per pemeriksaan live 25 Des 2026):** **`Maulanaaar`** dan **`Arielivanpermana1`**.
+- **Status di repo:** Pembacaan GPS NEO-6M (`GPIO16/17`, 9600 baud) sudah ada pada `firmware/PM_TRAVEL_ESP32_PM08_FINAL.ino` dan `firmware/PM_TRAVEL_Firmware_Recovery_SEMHAS.ino` (`e0ae1a6`), menghasilkan **1.186 titik GPS mentah di 15 perjalanan** (serta log `I05`: 1.800 monitor `GPS VALID`).
+- **Yang belum ada sebelum `Done`:** Tautan **log serial mentah contoh valid/invalid/belum fix** dan daftar **versi pustaka** Arduino (`TinyGPSPlus`, `TinyGsm`, `ArduinoMqttClient`, dll.).
+- **Tindak lanjut:** Koordinasikan dengan Ariel untuk menautkan log serial mentah tersebut, lalu centang butir yang sesuai di Issue `#5`.
 
 ---
 
